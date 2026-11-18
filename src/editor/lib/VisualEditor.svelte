@@ -191,6 +191,15 @@
       .map(element => element.getAttribute("data-rigel-richtext")!)
       .filter(path => path !== "$body" && inlineMarkdownPath(path)))];
     if (paths.length !== richtextPaths.length || paths.some((path, index) => path !== richtextPaths[index])) richtextPaths = paths;
+    if (!doc) return;
+    let style = doc.querySelector<HTMLStyleElement>('style[data-rigel-edit-targets]');
+    if (!style) { style = doc.createElement("style"); style.dataset.rigelEditTargets = ""; doc.head.append(style); }
+    const selectors = mode !== "edit" ? [] : [
+      ...(inlineBodyEnabled ? ['[data-rigel-richtext="$body"]'] : []),
+      ...paths.map(path => `[data-rigel-richtext="${CSS.escape(path)}"][data-rigel-doc="${CSS.escape(docId)}"]`),
+    ];
+    const css = selectors.length ? `${selectors.join(",")} { min-height: 40px; }` : "";
+    if (style.textContent !== css) style.textContent = css;
   }
 
   function fieldPathFrom(element: HTMLElement): { path: string; doc: string } | null {

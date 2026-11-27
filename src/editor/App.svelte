@@ -5,6 +5,7 @@
   import { t, locale } from "./i18n";
   import { onMount, onDestroy, tick, untrack } from "svelte";
   import { selectionHash, resolveHash, createHashNavigation } from "./lib/hash-navigation";
+  import { revealPane, revealRows } from "./lib/navigation-motion";
   import { draftSnapshot, updateDraftField, contentCatalog, selectContent, replaceArticleBody, registerDraftTools, type DraftModelContext } from "./lib/webmcp";
   import { tooltipRoot } from "./lib/tooltip";
   onMount(() => tooltipRoot(document.body).destroy);
@@ -952,6 +953,8 @@
   });
 
   let hashNavigation: ReturnType<typeof createHashNavigation> | null = null;
+  const motionRoute = $derived(ready && !articleLoading ? currentHash() : null);
+  const listMotionRoute = $derived(sel?.kind === "collection" && !coll?.posts.length ? null : motionRoute);
   function currentHash() {
     const selection = sel?.kind === "pages" ? { kind: "pages" as const, ...(pagesFilter !== null ? { category: pagesFilter } : {}) } : sel;
     const hash = selectionHash(selection, contentLocale === manifest.contentLocales?.defaultLocale ? undefined : contentLocale);
@@ -1583,7 +1586,7 @@
   </aside>
 
   <div class="content" bind:this={content} bind:clientWidth={contentWidth} class:resizing-preview={resizing} class:with-preview={manifest.preview && previewTarget !== null} class:visual={visualSelection} style={`--editor-split: ${previewSplit}fr; --preview-split: ${1 - previewSplit}fr`}>
-    <main id="rigel-editor-pane" class:wide={sel?.kind === "collection" || sel?.kind === "pages" || sel?.kind === "documents" || sel?.kind === "document" || sel?.kind === "post" || sel?.kind === "menus" || sel?.kind === "menu" || sel?.kind === "media"} class:visual-pane={visualSelection}>
+    <main id="rigel-editor-pane" {@attach pane => { if (motionRoute !== null) return revealPane(pane); }} class:wide={sel?.kind === "collection" || sel?.kind === "pages" || sel?.kind === "documents" || sel?.kind === "document" || sel?.kind === "post" || sel?.kind === "menus" || sel?.kind === "menu" || sel?.kind === "media"} class:visual-pane={visualSelection}>
       {#if githubMode && (tokenExpired || githubAccess?.status !== "ready" || connectionError)}
         <div class="github-session" role="status">
           <p>{connectionError || (tokenExpired ? $t("shell.sessionExpired") : $t("shell.repositoryAccessChanged"))}</p>
@@ -1656,8 +1659,10 @@
       {#if !ready}
         <p>{$t("shell.loading")}</p>
       {:else if articleLoading}
-        <p role="status">{$t("shell.loading")}</p>
-        <div class="connection-loader" role="progressbar" aria-label={$t("shell.loading")}></div>
+        <div class="entry-loading">
+          <p role="status">{$t("shell.loading")}</p>
+          <div class="connection-loader" role="progressbar" aria-label={$t("shell.loading")}></div>
+        </div>
       {:else if articleError}
         <p role="alert">{articleError}</p>
         <button onclick={() => openSelection(sel)}>{$t("shell.retryLoading")}</button>
@@ -1680,7 +1685,7 @@
                 {/each}
               </tr>
             </thead>
-            <tbody>
+            <tbody {@attach list => { if (listMotionRoute !== null) return revealRows(list); }}>
               {#each listRows as row (navigationKey(row.target))}
                 <tr onclick={() => select(row.target)}>
                   {#each columns as col (col.key)}

@@ -48,7 +48,10 @@ function fixture(req, res) {
   const prepared = (req.url.startsWith('/preview/blog/') ? html.replace(' data-rigel-doc="page:about"', '') : html).replace('</body>', `${formatted}</body>`);
   res.end(failure === 'anchors' ? '<html><body><h1>Unprepared but visible</h1></body></html>' : sameOrigin ? prepared.replace(/<base[^>]+>|<meta[^>]+>/g, '') : prepared);
 }
-const remote = httpServer(fixture);
+const remote = httpServer(async (req, res) => {
+  if (!requests.length) await delay(800);
+  fixture(req, res);
+});
 await new Promise(resolve => remote.listen(0, '127.0.0.1', resolve));
 const draftOrigin = `http://127.0.0.1:${remote.address().port}`;
 let sameOrigin = false;

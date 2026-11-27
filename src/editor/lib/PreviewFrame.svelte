@@ -16,27 +16,25 @@
     onkeydown?: (event: KeyboardEvent) => void;
   } = $props();
   let source = $state<{ src?: string; srcdoc?: string; ready: (event: Event) => void; fail: () => void } | null>(null);
-  let loading = $state(true);
-  let revealed = $state(false);
+  let phase = $state<"pending" | "slow" | "ready" | "error">("pending");
+  const revealed = $derived(phase === "ready");
 
   $effect(() => {
     const target = new URL(url, location.href);
     void reloadToken;
-    const started = performance.now();
-    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
     const controller = new AbortController();
     const { signal } = controller;
     let stopMediaLabels: (() => void) | undefined;
     let stopMediaPreviews: (() => void) | undefined;
     source = null;
-    loading = true;
-    revealed = false;
+    phase = "pending";
     untrack(onloading);
     function fail(message = $t("richtext.preparedPageLoadError")) {
       if (signal.aborted) return;
       controller.abort();
       clearTimeout(timeout);
-      loading = false;
+      phase = "error";
       onerror(message);
     }
     const timeout = setTimeout(() => fail($t("richtext.previewTimeout")), 20000);
@@ -47,6 +45,7 @@
         signal.addEventListener("abort", finish, { once: true });
       });
     }
+    wait(150).then(() => { if (!signal.aborted && phase === "pending") phase = "slow"; });
     async function ready(event: Event) {
       const iframe = event.currentTarget as HTMLIFrameElement;
       const doc = iframe.contentDocument;
@@ -57,8 +56,6 @@
       }
       try {
         if (doc.fonts) await Promise.race([doc.fonts.ready.catch(() => {}), wait(200)]);
-        if (signal.aborted) return;
-        if (!reducedMotion) await wait(Math.max(0, 500 - (performance.now() - started)));
         if (signal.aborted || iframe !== frame) return;
         if (onkeydown) doc.addEventListener("keydown", onkeydown, { capture: true, signal });
         onload();
@@ -69,8 +66,7 @@
         stopMediaPreviews?.();
         stopMediaPreviews = mediaPreviews(doc.body).destroy;
         clearTimeout(timeout);
-        loading = false;
-        revealed = true;
+        phase = "ready";
       } catch (cause) {
         fail(cause instanceof Error ? cause.message : $t("richtext.previewUnavailable"));
       }
@@ -86,13 +82,13 @@
   });
 </script>
 
-<div class="preview-frame" aria-busy={loading}>
+<div class="preview-frame" aria-busy={phase === "pending" || phase === "slow"}>
   {#if source}
     {#key source}
       <iframe bind:this={frame} {title} sandbox="allow-same-origin" referrerpolicy="no-referrer" src={source.src} srcdoc={source.srcdoc} onload={source.ready} onerror={source.fail} class:revealed inert={!revealed} aria-hidden={!revealed}></iframe>
     {/key}
   {/if}
-  {#if loading}
+  {#if phase === "slow"}
     <div class="preview-loading" role="status"><span class="preview-spinner" aria-hidden="true"></span>{$t("richtext.loadingPreview")}</div>
   {/if}
 </div>

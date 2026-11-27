@@ -3,7 +3,27 @@ import { expect, test } from "vitest";
 import schema from "../../../tests/fixtures/site/src/content/schema";
 import { validateDocument } from "../../schema/validate";
 import type { ContentDocument } from "../../schema/types";
-import { blankItem } from "./schema-edit";
+import { blankItem, fieldRevert } from "./schema-edit";
+
+test("reverts one field against its saved item, keeping other edits and their order", () => {
+  const saved = { cards: [{ _key: "a", title: "A" }, { _key: "b", title: "B" }] };
+  const draft = { cards: [{ _key: "b", title: "Edited B", note: "draft" }, { _key: "a", title: "Edited A" }] };
+  expect(fieldRevert(draft, null, "cards.b.title")).toBeUndefined();
+  fieldRevert(draft, saved, "cards.b.title")?.();
+  expect(draft.cards).toEqual([{ _key: "b", title: "B", note: "draft" }, { _key: "a", title: "Edited A" }]);
+  expect(fieldRevert(draft, saved, "cards.b.title")).toBeUndefined();
+  fieldRevert(draft, saved, "cards.b.note")?.();
+  expect(Object.hasOwn(draft.cards[0], "note")).toBe(false);
+});
+
+test("reverts fields in an optional object without leaving an empty object behind", () => {
+  const saved = { title: "Original" };
+  const draft = { ...saved, seo: { title: "One", description: "Two" } };
+  fieldRevert(draft, saved, "seo.title")?.();
+  expect(draft.seo).toEqual({ description: "Two" });
+  fieldRevert(draft, saved, "seo.description")?.();
+  expect(draft).toEqual(saved);
+});
 
 const documents: ContentDocument[] = schema.documents.filter(def => ["logoSet", "callout"].includes(def.name)).flatMap(def =>
   readdirSync(`tests/fixtures/site/${def.folder}`).filter(file => file.endsWith(".json")).map(file => {

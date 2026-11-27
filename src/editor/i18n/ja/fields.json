@@ -1,4 +1,5 @@
 {
+  "fields.revertField": "「{label}」を元に戻す",
   "fields.remove": "削除",
   "fields.addItem": "項目を追加",
   "fields.colorPicker": "{label}のカラーピッカー",

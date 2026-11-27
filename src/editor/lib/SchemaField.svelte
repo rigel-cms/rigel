@@ -3,6 +3,7 @@
   import ImagePicker from "./ImagePicker.svelte";
   import MarkdownEditor from "./MarkdownEditor.svelte";
   import SchemaField from "./SchemaField.svelte";
+  import RevertField from "./RevertField.svelte";
   import Select from "./Select.svelte";
   import Icon from "./Icon.svelte";
   import DatePicker from "./DatePicker.svelte";
@@ -54,7 +55,7 @@
   }
 </script>
 
-<div data-schema-path={base}>
+<div class="revertible" data-schema-path={base}>
 {#if field.type === "string" || field.type === "url"}
   <label>
     <span>{label}</span>
@@ -169,4 +170,5 @@
     <button type="button" class="outlined" onclick={() => onvalue([...itemList, itemSchema.length ? blankItem(itemSchema) : field.items?.some((item) => item.type === "reference") ? { _key: newKey(), _ref: "" } : ""])}>{$t("fields.addItem")}</button>
   </div>
 {/if}
+<RevertField path={base} label={fieldLabel} />
 </div>

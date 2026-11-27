@@ -1,4 +1,5 @@
 {
+  "fields.revertField": "还原“{label}”",
   "fields.remove": "移除",
   "fields.addItem": "添加项目",
   "fields.colorPicker": "{label}选择器",

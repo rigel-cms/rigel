@@ -1,4 +1,5 @@
 {
+  "fields.revertField": "„{label}“ zurücksetzen",
   "fields.remove": "Entfernen",
   "fields.addItem": "Element hinzufügen",
   "fields.colorPicker": "Farbauswahl für {label}",

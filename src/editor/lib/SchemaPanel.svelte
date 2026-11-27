@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import { t } from "../i18n";
   import SchemaField from "./SchemaField.svelte";
+  import RevertField from "./RevertField.svelte";
   import Icon from "./Icon.svelte";
   import PropertiesTabs from "./PropertiesTabs.svelte";
   import SeoGuidance from "./SeoGuidance.svelte";
@@ -184,7 +185,10 @@
   <section class="document-properties">
     <h3>{$t(docType.shared ? "fields.content" : "fields.pageProperties")}</h3>
     {#if !docType.shared}
-      <label><span>{$t("fields.urlSlug")}</span><input type="text" value={String(values.slug ?? docId.slice(docType.name.length + 1))} oninput={(event) => onchange({ ...values, slug: event.currentTarget.value })} onblur={() => { if (Object.hasOwn(values, "slug")) onchange({ ...values, slug: slugify(String(values.slug)) }); }} /></label>
+      <div class="revertible">
+        <label><span>{$t("fields.urlSlug")}</span><input type="text" value={String(values.slug ?? docId.slice(docType.name.length + 1))} oninput={(event) => onchange({ ...values, slug: event.currentTarget.value })} onblur={() => { if (Object.hasOwn(values, "slug")) onchange({ ...values, slug: slugify(String(values.slug)) }); }} /></label>
+        <RevertField path="slug" label={$t("fields.urlSlug")} />
+      </div>
       <p class="hint">{$t("fields.documentSlugHint")}</p>
       <label class="page-path"><span>{$t("shell.websiteRoute")}</span><input type="text" value={pagePath ?? $t("shell.notConfigured")} readonly /></label>
     {/if}

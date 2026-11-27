@@ -1,4 +1,4 @@
-import { cloneJson, newKey, regenerateKeys, setPath } from "../../schema/paths";
+import { cloneJson, newKey, regenerateKeys, resolvePath, setPath } from "../../schema/paths";
 import { translate } from "../i18n";
 import { isPlainObject, objectDef } from "../../schema/validate";
 import type { ContentDocument, DocumentDef, FieldDef, Schema } from "../../schema/types";
@@ -104,6 +104,24 @@ export function replaceAt(values: Record<string, unknown>, path: string, value: 
   const next = cloneJson(values);
   if (!setPath(next, path, value)) return values;
   return next;
+}
+
+export function fieldRevert(draft: Record<string, unknown>, saved: Record<string, unknown> | null, path: string) {
+  if (!saved) return;
+  const split = path.lastIndexOf(".");
+  const key = path.slice(split + 1);
+  const prefix = path.slice(0, split);
+  const parent = (values: Record<string, unknown>) => split < 0 ? values : resolvePath(values, prefix).value;
+  const target = parent(draft);
+  const savedParent = parent(saved);
+  if (!isPlainObject(target) || (!isPlainObject(savedParent) && Object.hasOwn(target, "_key"))) return;
+  const before = resolvePath(saved, path), now = resolvePath(draft, path);
+  if (JSON.stringify(now.value) === JSON.stringify(before.value)) return;
+  return () => {
+    if (before.found) target[key] = cloneJson(before.value);
+    else delete target[key];
+    if (split >= 0 && !isPlainObject(savedParent) && !Object.keys(target).length) fieldRevert(draft, saved, prefix)?.();
+  };
 }
 
 export function referenceOptions(documents: ContentDocument[], to: string[]) {

@@ -1,4 +1,5 @@
 {
+  "fields.revertField": "Ripristina «{label}»",
   "fields.remove": "Rimuovi",
   "fields.addItem": "Aggiungi elemento",
   "fields.colorPicker": "Selettore per {label}",

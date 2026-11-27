@@ -14,6 +14,8 @@
     CollectionPost,
   } from "../manifest/types";
   import Field from "./lib/Field.svelte";
+  import RevertField, { setRevert } from "./lib/RevertField.svelte";
+  import { fieldRevert } from "./lib/schema-edit";
   import SitePreview from "./lib/SitePreview.svelte";
   import ImagePicker from "./lib/ImagePicker.svelte";
   import { configureMediaBackend, resetMediaPreviews, refreshMediaPreviews, mediaPreviews } from "./lib/media-backend";
@@ -82,7 +84,7 @@
   }
   import { validateDemoSelection } from "./lib/demo-backend";
   import VisualEditor from "./lib/VisualEditor.svelte";
-  import { newDocumentFromTemplate } from "../schema/paths";
+  import { cloneJson, newDocumentFromTemplate } from "../schema/paths";
   import { isProtectedDocument, assertDocumentUnreferenced } from "../schema/deletion";
   import { previewUrl, previewPath } from "../preview";
   import type { ContentDocument, DocumentDef, Schema } from "../schema/types";
@@ -1242,6 +1244,16 @@
     touch();
   }
 
+  setRevert(path => {
+    if (!dirty || !recoveryBase.values || articleLoading || saveState === "saving") return;
+    if (path === "$body" && sel?.kind === "post") {
+      if (JSON.stringify(bodyDraft) !== JSON.stringify(bodyBase)) return () => { bodyDraft = cloneJson(bodyBase); touch(); };
+      return;
+    }
+    const revert = fieldRevert(draft, recoveryBase.values, path);
+    if (revert) return () => { revert(); touch(); };
+  });
+
   function touch() {
     draftRevision += 1;
     if (sel?.kind === "document") {
@@ -1732,7 +1744,7 @@
       {:else if sel?.kind === "menu" && menu && manifest.menus}
         <section class="menu-details">
           <label><span>{$t("shell.slug")}</span><input type="text" value={menu.slug} readonly /></label>
-          <label><span>{$t("shell.name")}</span><input type="text" value={String(draft.title ?? "")} oninput={(e) => { draft.title = e.currentTarget.value; touch(); }} /></label>
+          <div class="revertible"><label><span>{$t("shell.name")}</span><input type="text" value={String(draft.title ?? "")} oninput={(e) => { draft.title = e.currentTarget.value; touch(); }} /></label><RevertField path="title" label={$t("shell.name")} /></div>
         </section>
         <MenuEditor items={draft.items as MenuItem[]} maxDepth={manifest.menus.maxDepth} oninput={(items) => { draft.items = items; touch(); }} />
 
@@ -1744,15 +1756,18 @@
           <section>
             <h3>{group.label}</h3>
             {#each group.fields as field (field.key)}
-              <Field
-                {field}
-                devMode={settings.devMode}
-                value={(draft[group.id] as Record<string, unknown> | undefined)?.[field.key]}
-                oninput={(v) => {
-                  draft[group.id] = { ...((draft[group.id] as object) ?? {}), [field.key]: v };
-                  touch();
-                }}
-              />
+              <div class="revertible">
+                <Field
+                  {field}
+                  devMode={settings.devMode}
+                  value={(draft[group.id] as Record<string, unknown> | undefined)?.[field.key]}
+                  oninput={(v) => {
+                    draft[group.id] = { ...((draft[group.id] as object) ?? {}), [field.key]: v };
+                    touch();
+                  }}
+                />
+                <RevertField path={`${group.id}.${field.key}`} label={field.label} />
+              </div>
             {/each}
           </section>
         {/each}

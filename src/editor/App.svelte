@@ -439,6 +439,8 @@
   let newDocument = $state<{ type: string; id: string; slug: string } | null>(null);
   let docBase = $state<Record<string, unknown> | null>(null);
   let removedSection = $state.raw<RemovedSection | null>(null);
+  let copiedSection = $state.raw<Record<string, unknown> | null>(null);
+  $effect(() => { if (githubMode && githubAccess?.status !== "ready") copiedSection = null; });
   let documentReload = $state(0);
   if (import.meta.hot) import.meta.hot.on("rigel:content-updated", () => { if (!githubMode && !demoMode) documentReload += 1; });
   if (import.meta.hot) import.meta.hot.on("rigel:collections-updated", resetLocalArticles);
@@ -1733,6 +1735,7 @@
         <VisualEditor
           metadata={entryMetadata}
           bind:removedSection
+          bind:copiedSection
           formats={manifest.preview?.formats}
           docId={sel.id}
           {schema}

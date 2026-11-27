@@ -3,7 +3,21 @@ import { expect, test } from "vitest";
 import schema from "../../../tests/fixtures/site/src/content/schema";
 import { validateDocument } from "../../schema/validate";
 import type { ContentDocument } from "../../schema/types";
-import { blankItem, fieldRevert, restoreSection, sectionLabel } from "./schema-edit";
+import { blankItem, fieldRevert, insertItemCopy, restoreSection, sectionLabel } from "./schema-edit";
+
+test("pastes independent sections at the chosen position but keeps their references", () => {
+  const source = { _key: "source", _type: "grid", cards: [{ _key: "card", title: "Summer sale", author: { _ref: "author:alex" } }] };
+  const destination = [{ ...source, _key: "intro" }, { ...source, _key: "footer" }];
+  const result = insertItemCopy(destination, 1, source);
+  const pasted = result[1], another = insertItemCopy([], 0, source)[0];
+  expect(result.map(s => s._key)).toEqual(["intro", pasted._key, "footer"]);
+  expect(new Set([source._key, pasted._key, another._key]).size).toBe(3);
+  expect(new Set([source, pasted, another].map(s => s.cards[0]._key)).size).toBe(3);
+  expect(pasted.cards[0].author._ref).toBe("author:alex");
+  pasted.cards[0].title = "Autumn sale";
+  expect(source.cards[0].title).toBe("Summer sale");
+  expect(destination.map(s => s._key)).toEqual(["intro", "footer"]);
+});
 
 test("structure labels prefer the draft heading and only use declared plain text", () => {
   expect(sectionLabel(schema, { _type: "hero", title: "Summer\n sale" })).toBe("Hero · Summer sale");

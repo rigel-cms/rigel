@@ -21,9 +21,11 @@
 
   let {
     removedSection = $bindable<RemovedSection | null>(null),
+    copiedSection = $bindable<Record<string, unknown> | null>(null),
     docId, schema, docType, values, previewValues, formats, documents = {}, previewPath, websitePath, ondelete, deleteDisabled = false, body = "", bodyInline = false, onbody = () => {}, properties, metadata, creating, devMode, reloadToken = 0, onchange, oneditdocument = () => {}, shortcutsEnabled = true, onshortcut = () => {},
   }: {
     removedSection?: RemovedSection | null;
+    copiedSection?: Record<string, unknown> | null;
     docId: string;
     schema?: Schema;
     docType?: DocumentDef;
@@ -629,6 +631,7 @@
   {:else if panelOpen && schema && docType}
     <SchemaPanel
       bind:removedSection
+      bind:copiedSection
       {metadata}
       {schema}
       {docType}

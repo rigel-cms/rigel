@@ -93,6 +93,8 @@ Creation and duplication clone values and regenerate existing nested `_key` valu
 
 In Content → Structure, a section’s title or other plain text distinguishes rows of the same type, such as “Hero · Summer sale.” Remove a section and a Restore button appears in its place. Restore puts it back with its keys and unsaved edits intact, without changing the rest of the draft. The button lasts until you save, leave the document, or change the section order or membership again.
 
+To reuse a section, choose Copy on its Structure row and open the destination page in the same editor tab. Select a row to paste below it, or paste at the end without selecting a row. Each paste creates an independent copy of the section as it was when copied; references still point to the same shared records. The destination must accept the section type and have room for it. Only Save writes the change. Reloading clears the copied section.
+
 ## Keep identity separate from URLs
 
 For `src/content/pages/about.json`, the storage identity is `page:about`. `_id`, when present, must match that identity, and `_type` must match the document type. The filename remains stable when an editor changes the page name or URL slug.

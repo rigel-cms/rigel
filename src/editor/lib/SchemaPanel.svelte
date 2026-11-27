@@ -3,6 +3,7 @@
   import { t } from "../i18n";
   import SchemaField from "./SchemaField.svelte";
   import RevertField from "./RevertField.svelte";
+  import { createToast } from "./toasts";
   import Icon from "./Icon.svelte";
   import PropertiesTabs from "./PropertiesTabs.svelte";
   import SeoGuidance from "./SeoGuidance.svelte";
@@ -12,6 +13,7 @@
     blankItem,
     duplicateItem,
     fieldForPath,
+    insertItemCopy,
     moveItem,
     replaceAt,
     restoreSection,
@@ -29,9 +31,11 @@
 
   let {
     removedSection = $bindable<RemovedSection | null>(null),
+    copiedSection = $bindable<Record<string, unknown> | null>(null),
     metadata, schema, docType, values, docId, selected, creating, pending, documents, focusToken, devMode, pagePath = null, ondelete, deleteDisabled = false, inlineFields = [], oneditfield = () => {}, onchange, onselect, oneditdocument,
   }: {
     removedSection?: RemovedSection | null;
+    copiedSection?: Record<string, unknown> | null;
     metadata?: Snippet;
     schema: Schema;
     docType: DocumentDef;
@@ -58,7 +62,12 @@
   let addType = $state("");
   const protectedPage = $derived(isProtectedDocument(docType, docId.slice(docType.name.length + 1)));
   const sections = $derived(sectionList(values));
-  const allowedTypes = $derived(schema.objects.filter((object) => object.type === "section"));
+  const sectionField = $derived(docType.fields.find(field => field.key === "sections" && field.type === "array"));
+  const allowedTypes = $derived(schema.objects.filter(object => object.type === "section" && sectionField?.items?.some(item => item.type === "object" && item.name === object.name)));
+  const hasRoom = $derived(sectionField?.max === undefined || sections.length < sectionField.max);
+  const canPaste = $derived(!docType.shared && hasRoom && allowedTypes.some(type => type.name === copiedSection?._type));
+  const anchor = $derived(selected?.docId === docId ? sections.findIndex(section => section._key === selected?.sectionKey) : -1);
+  const pasteIndex = $derived(anchor < 0 ? sections.length : anchor + 1);
   const selectedField = $derived(selected?.docId === docId ? fieldForPath(schema, docType, values, selected.path) : null);
   const selectedSection = $derived(selected?.sectionKey ? sectionTypeDef(schema, sections.find((section) => section._key === selected?.sectionKey)?._type) : undefined);
   const selectedValue = $derived(selected && selectedField ? resolvePath(values, selected.path).value : undefined);
@@ -92,13 +101,26 @@
   }
 
   function addSection() {
-    const def = schema.objects.find((object) => object.name === addType && object.type === "section");
-    if (!def) return;
+    const def = allowedTypes.find(object => object.name === addType);
+    if (!def || !hasRoom) return;
     const section = blankItem(def.fields);
     section._type = addType;
     setSections([...sections, section]);
     onselect({ docId, path: "", sectionKey: String(section._key) });
     addType = "";
+  }
+
+  function copySection(section: Record<string, unknown>) {
+    copiedSection = cloneJson(section);
+    createToast({ kind: "info", message: $t("fields.sectionCopied", { label: sectionLabel(schema, section) }) });
+  }
+
+  function pasteSection() {
+    if (!copiedSection || !canPaste) return;
+    const index = pasteIndex;
+    const next = insertItemCopy(sections, index, copiedSection);
+    setSections(next);
+    onselect({ docId, path: "", sectionKey: String(next[index]._key) });
   }
 
   async function removeSection(index: number) {
@@ -232,17 +254,23 @@
       {/each}
     </section>
   {/if}
-  {#if sections.length || values.sections !== undefined}
+  {#if allowedTypes.length || sections.length || values.sections !== undefined}
     <section>
       <h3>{$t("fields.structure")}</h3>
       <p id="section-reorder-hint" class="reorder-status">{$t("fields.sectionReorderHint")}</p>
       <p class="reorder-status" role="status" aria-live="polite">{message}</p>
       <ul class="structure-list">
+        {#snippet pasteRow()}
+          {#if canPaste && copiedSection}
+            <li class="paste-section"><button type="button" onclick={pasteSection}>{$t("fields.pasteSection", { label: sectionLabel(schema, copiedSection) })}</button></li>
+          {/if}
+        {/snippet}
         {#snippet restoreRow(removed: RemovedSection)}
           <li class="removed-section"><button type="button" class="restore-section" onclick={restoreRemoved}><span>{$t("fields.restoreSection", { label: sectionLabel(schema, removed.section, $t("fields.section")) })}</span><Icon name="arrowUUpLeft" /></button></li>
         {/snippet}
         {#each sections as section, index (section._key)}
           {@const label = sectionLabel(schema, section, $t("fields.section"))}
+          {#if pasteIndex === index}{@render pasteRow()}{/if}
           {#if removedSection?.index === index}{@render restoreRow(removedSection)}{/if}
           <li class:active={selected?.sectionKey === section._key} class:is-dragging={dragging === section._key} class:drop-before={target === index} class:drop-after={target === sections.length && index === sections.length - 1} data-section-key={section._key}>
             <button type="button" class="outlined icon-only section-drag" aria-label={$t("fields.reorderSection", { label })} aria-describedby="section-reorder-hint" onpointerdown={event => startDrag(event, String(section._key))} onlostpointercapture={cancelDrag} onkeydown={event => moveWithKeyboard(event, index)}><Icon name="dotsSixVertical" /></button>
@@ -251,16 +279,19 @@
               {#if devMode}<span class="schema-key">{section._key}</span>{/if}
             </button>
             <div class="structure-actions">
-              <button type="button" aria-label={$t("fields.duplicateSection", { label })} data-tooltip={$t("fields.duplicate")} onclick={() => setSections(duplicateItem(sections, index) as Record<string, unknown>[])}>⧉</button>
+              {#if !docType.shared}<button type="button" aria-label={$t("fields.copySection", { label })} data-tooltip={$t("fields.copySection", { label })} onclick={() => copySection(section)}><Icon name="clipboard" size={16} /></button>{/if}
+              <button type="button" disabled={!hasRoom} aria-label={$t("fields.duplicateSection", { label })} data-tooltip={$t("fields.duplicate")} onclick={() => setSections(duplicateItem(sections, index))}>⧉</button>
               <button type="button" aria-label={$t("fields.removeSection", { label })} data-tooltip={$t("fields.remove")} onclick={() => removeSection(index)}>×</button>
             </div>
           </li>
         {/each}
         {#if removedSection?.index === sections.length}{@render restoreRow(removedSection)}{/if}
+        {#if pasteIndex === sections.length}{@render pasteRow()}{/if}
       </ul>
+      {#if copiedSection && !docType.shared && !canPaste}<p class="hint">{$t("fields.cannotPasteSection", { label: sectionLabel(schema, copiedSection) })}</p>{/if}
       <div class="add-section">
         <Select ariaLabel={$t("fields.sectionTypeToAdd")} value={addType} onchange={next => { addType = String(next); }} options={[{ value: "", label: $t("fields.chooseSection") }, ...allowedTypes.map(type => ({ value: type.name, label: type.title }))]} />
-        <button type="button" class="outlined" disabled={!addType} onclick={addSection}>{$t("fields.addSection")}</button>
+        <button type="button" class="outlined" disabled={!hasRoom || !allowedTypes.some(type => type.name === addType)} onclick={addSection}>{$t("fields.addSection")}</button>
       </div>
       {#if pending.length}<p class="panel-note" role="status">{$t("fields.pendingSections", { count: pending.length })}</p>{/if}
     </section>

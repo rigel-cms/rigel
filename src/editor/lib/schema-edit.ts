@@ -110,10 +110,12 @@ export function moveItem(list: unknown[], index: number, delta: number): unknown
   return next;
 }
 
-export function duplicateItem(list: unknown[], index: number): unknown[] {
-  const item = list[index];
-  const copy = isPlainObject(item) ? regenerateKeys(cloneJson(item)) : item;
-  return [...list.slice(0, index + 1), copy, ...list.slice(index + 1)];
+export function insertItemCopy<T>(list: T[], index: number, item: T): T[] {
+  return [...list.slice(0, index), regenerateKeys(item), ...list.slice(index)];
+}
+
+export function duplicateItem<T>(list: T[], index: number): T[] {
+  return insertItemCopy(list, index + 1, list[index]);
 }
 
 export function replaceAt(values: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> {

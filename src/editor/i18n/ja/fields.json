@@ -38,6 +38,7 @@
   "fields.moveSectionDown": "{label}を下へ移動",
   "fields.duplicateSection": "{label}を複製",
   "fields.removeSection": "{label}を削除",
+  "fields.restoreSection": "「{label}」を復元",
   "fields.sectionTypeToAdd": "追加するセクションの種類",
   "fields.chooseSection": "セクションを選択…",
   "fields.addSection": "セクションを追加",

@@ -3,7 +3,21 @@ import { expect, test } from "vitest";
 import schema from "../../../tests/fixtures/site/src/content/schema";
 import { validateDocument } from "../../schema/validate";
 import type { ContentDocument } from "../../schema/types";
-import { blankItem, fieldRevert } from "./schema-edit";
+import { blankItem, fieldRevert, restoreSection, sectionLabel } from "./schema-edit";
+
+test("structure labels prefer the draft heading and only use declared plain text", () => {
+  expect(sectionLabel(schema, { _type: "hero", title: "Summer\n sale" })).toBe("Hero · Summer sale");
+  expect(sectionLabel(schema, { _type: "pageIntro", eyebrow: "Studio", title: "About" })).toBe("Page introduction · About");
+  expect(sectionLabel(schema, { _type: "wideImage", image: "/cover.jpg", alt: "Blue sky" })).toBe("Wide image · Blue sky");
+  expect(sectionLabel(schema, { _type: "cta", title: "Not a declared field", callout: { _ref: "callout:studio" } })).toBe("Call to action");
+});
+
+test("restores the removed draft section between its siblings without replacing their edits", () => {
+  const section = { _key: "hero", title: "Edited before removal", cards: [{ _key: "card" }] };
+  const current = [{ _key: "first", title: "Edited after removal" }, { _key: "last" }];
+  expect(restoreSection(current, { section, index: 1 })).toEqual([current[0], section, current[1]]);
+  expect(current).toHaveLength(2);
+});
 
 test("reverts one field against its saved item, keeping other edits and their order", () => {
   const saved = { cards: [{ _key: "a", title: "A" }, { _key: "b", title: "B" }] };

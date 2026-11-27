@@ -38,6 +38,7 @@
   "fields.moveSectionDown": "Переместить вниз: {label}",
   "fields.duplicateSection": "Дублировать: {label}",
   "fields.removeSection": "Удалить: {label}",
+  "fields.restoreSection": "Восстановить «{label}»",
   "fields.sectionTypeToAdd": "Тип добавляемого раздела",
   "fields.chooseSection": "Выбрать раздел…",
   "fields.addSection": "Добавить раздел",

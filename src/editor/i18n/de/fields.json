@@ -38,6 +38,7 @@
   "fields.moveSectionDown": "{label} nach unten verschieben",
   "fields.duplicateSection": "{label} duplizieren",
   "fields.removeSection": "{label} entfernen",
+  "fields.restoreSection": "„{label}“ wiederherstellen",
   "fields.sectionTypeToAdd": "Typ des hinzuzufügenden Abschnitts",
   "fields.chooseSection": "Abschnitt auswählen…",
   "fields.addSection": "Abschnitt hinzufügen",

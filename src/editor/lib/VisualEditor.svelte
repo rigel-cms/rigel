@@ -16,12 +16,14 @@
   import Icon from "./Icon.svelte";
   import PreviewFrame from "./PreviewFrame.svelte";
   import { isTypingTarget, matchShortcut, shortcutAria, shortcutOverlayOpen, type ShortcutId } from "./shortcuts";
-  import { fieldForPath, replaceAt, type SelectedField } from "./schema-edit";
+  import { fieldForPath, replaceAt, type RemovedSection, type SelectedField } from "./schema-edit";
   import type { ContentDocument, DocumentDef, Schema } from "../../schema/types";
 
   let {
+    removedSection = $bindable<RemovedSection | null>(null),
     docId, schema, docType, values, previewValues, formats, documents = {}, previewPath, websitePath, ondelete, deleteDisabled = false, body = "", bodyInline = false, onbody = () => {}, properties, metadata, creating, devMode, reloadToken = 0, onchange, oneditdocument = () => {}, shortcutsEnabled = true, onshortcut = () => {},
   }: {
+    removedSection?: RemovedSection | null;
     docId: string;
     schema?: Schema;
     docType?: DocumentDef;
@@ -626,6 +628,7 @@
     {@render properties(selected, focusToken, inlineBodyEnabled || inlineBodyLoading, focusBody, inlineBodyLoading, richtextPaths, editField)}
   {:else if panelOpen && schema && docType}
     <SchemaPanel
+      bind:removedSection
       {metadata}
       {schema}
       {docType}

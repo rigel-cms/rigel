@@ -38,6 +38,7 @@
   "fields.moveSectionDown": "下移{label}",
   "fields.duplicateSection": "复制{label}",
   "fields.removeSection": "移除{label}",
+  "fields.restoreSection": "恢复“{label}”",
   "fields.sectionTypeToAdd": "要添加的区块类型",
   "fields.chooseSection": "选择区块…",
   "fields.addSection": "添加区块",

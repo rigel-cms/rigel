@@ -38,6 +38,7 @@
   "fields.moveSectionDown": "{label} omlaag verplaatsen",
   "fields.duplicateSection": "{label} dupliceren",
   "fields.removeSection": "{label} verwijderen",
+  "fields.restoreSection": "‘{label}’ herstellen",
   "fields.sectionTypeToAdd": "Type sectie om toe te voegen",
   "fields.chooseSection": "Een sectie kiezen…",
   "fields.addSection": "Sectie toevoegen",

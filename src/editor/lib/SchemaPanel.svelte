@@ -14,20 +14,24 @@
     fieldForPath,
     moveItem,
     replaceAt,
+    restoreSection,
     sectionLabel,
     sectionList,
     sectionTypeDef,
+    type RemovedSection,
     type SelectedField,
   } from "./schema-edit";
-  import { resolvePath } from "../../schema/paths";
+  import { cloneJson, resolvePath } from "../../schema/paths";
   import { fieldGroup } from "../../manifest/seo";
   import type { ContentDocument, DocumentDef, FieldDef, Schema } from "../../schema/types";
   import { slugify } from "../../slugs";
   import { isProtectedDocument } from "../../schema/deletion";
 
   let {
+    removedSection = $bindable<RemovedSection | null>(null),
     metadata, schema, docType, values, docId, selected, creating, pending, documents, focusToken, devMode, pagePath = null, ondelete, deleteDisabled = false, inlineFields = [], oneditfield = () => {}, onchange, onselect, oneditdocument,
   }: {
+    removedSection?: RemovedSection | null;
     metadata?: Snippet;
     schema: Schema;
     docType: DocumentDef;
@@ -97,8 +101,21 @@
     addType = "";
   }
 
-  function removeSection(index: number) {
+  async function removeSection(index: number) {
+    const section = cloneJson(sections[index]);
     setSections(sections.filter((_, position) => position !== index));
+    removedSection = { section, index };
+    await tick();
+    host.querySelector<HTMLButtonElement>(".restore-section")?.focus();
+  }
+
+  async function restoreRemoved() {
+    if (!removedSection) return;
+    const { section } = removedSection;
+    setSections(restoreSection(sections, removedSection));
+    removedSection = null;
+    await tick();
+    host.querySelector<HTMLButtonElement>(`[data-section-key="${CSS.escape(String(section._key))}"] .structure-row`)?.focus();
   }
 
   let dragging = $state<string | null>(null);
@@ -126,7 +143,7 @@
     const list = document.elementFromPoint(x, y)?.closest('.structure-list');
     const source = pointer?.handle.closest('li');
     if (!list || source?.parentElement !== list || pointer?.docId !== docId) return null;
-    const rows = [...list.children];
+    const rows = [...list.querySelectorAll(":scope > [data-section-key]")];
     const before = rows.findIndex(row => { const rect = row.getBoundingClientRect(); return y < rect.top + rect.height / 2; });
     const insertion = before < 0 ? rows.length : before;
     const from = sections.findIndex(section => section._key === pointer?.key);
@@ -152,7 +169,7 @@
     const index = insertion > from ? insertion - 1 : insertion;
     next.splice(index, 0, section);
     setSections(next);
-    message = $t("fields.sectionMoved", { label: sectionLabel(schema, section._type), position: index + 1, count: next.length });
+    message = $t("fields.sectionMoved", { label: sectionLabel(schema, section), position: index + 1, count: next.length });
   }
 
   async function moveWithKeyboard(event: KeyboardEvent, index: number) {
@@ -163,7 +180,7 @@
     const position = index + delta;
     if (position < 0 || position >= sections.length) return;
     const handle = event.currentTarget as HTMLButtonElement;
-    const label = sectionLabel(schema, sections[index]._type);
+    const label = sectionLabel(schema, sections[index]);
     setSections(moveItem(sections, index, delta) as Record<string, unknown>[]);
     message = $t("fields.sectionMoved", { label, position: position + 1, count: sections.length });
     await tick();
@@ -221,19 +238,25 @@
       <p id="section-reorder-hint" class="reorder-status">{$t("fields.sectionReorderHint")}</p>
       <p class="reorder-status" role="status" aria-live="polite">{message}</p>
       <ul class="structure-list">
+        {#snippet restoreRow(removed: RemovedSection)}
+          <li class="removed-section"><button type="button" class="restore-section" onclick={restoreRemoved}><span>{$t("fields.restoreSection", { label: sectionLabel(schema, removed.section, $t("fields.section")) })}</span><Icon name="arrowUUpLeft" /></button></li>
+        {/snippet}
         {#each sections as section, index (section._key)}
+          {@const label = sectionLabel(schema, section, $t("fields.section"))}
+          {#if removedSection?.index === index}{@render restoreRow(removedSection)}{/if}
           <li class:active={selected?.sectionKey === section._key} class:is-dragging={dragging === section._key} class:drop-before={target === index} class:drop-after={target === sections.length && index === sections.length - 1} data-section-key={section._key}>
-            <button type="button" class="outlined icon-only section-drag" aria-label={$t("fields.reorderSection", { label: sectionLabel(schema, section._type) })} aria-describedby="section-reorder-hint" onpointerdown={event => startDrag(event, String(section._key))} onlostpointercapture={cancelDrag} onkeydown={event => moveWithKeyboard(event, index)}><Icon name="dotsSixVertical" /></button>
-            <button type="button" class="structure-row" onclick={() => onselect({ docId, path: "", sectionKey: String(section._key) })}>
-              <span>{sectionLabel(schema, section._type, $t("fields.section"))}</span>
+            <button type="button" class="outlined icon-only section-drag" aria-label={$t("fields.reorderSection", { label })} aria-describedby="section-reorder-hint" onpointerdown={event => startDrag(event, String(section._key))} onlostpointercapture={cancelDrag} onkeydown={event => moveWithKeyboard(event, index)}><Icon name="dotsSixVertical" /></button>
+            <button type="button" class="structure-row" data-tooltip={label} onclick={() => onselect({ docId, path: "", sectionKey: String(section._key) })}>
+              <span>{label}</span>
               {#if devMode}<span class="schema-key">{section._key}</span>{/if}
             </button>
             <div class="structure-actions">
-              <button type="button" aria-label={$t("fields.duplicateSection", { label: sectionLabel(schema, section._type) })} data-tooltip={$t("fields.duplicate")} onclick={() => setSections(duplicateItem(sections, index) as Record<string, unknown>[])}>⧉</button>
-              <button type="button" aria-label={$t("fields.removeSection", { label: sectionLabel(schema, section._type) })} data-tooltip={$t("fields.remove")} onclick={() => removeSection(index)}>×</button>
+              <button type="button" aria-label={$t("fields.duplicateSection", { label })} data-tooltip={$t("fields.duplicate")} onclick={() => setSections(duplicateItem(sections, index) as Record<string, unknown>[])}>⧉</button>
+              <button type="button" aria-label={$t("fields.removeSection", { label })} data-tooltip={$t("fields.remove")} onclick={() => removeSection(index)}>×</button>
             </div>
           </li>
         {/each}
+        {#if removedSection?.index === sections.length}{@render restoreRow(removedSection)}{/if}
       </ul>
       <div class="add-section">
         <Select ariaLabel={$t("fields.sectionTypeToAdd")} value={addType} onchange={next => { addType = String(next); }} options={[{ value: "", label: $t("fields.chooseSection") }, ...allowedTypes.map(type => ({ value: type.name, label: type.title }))]} />
@@ -268,7 +291,7 @@
         </div>
       {/each}
     {:else if selectedField && selected}
-      <p class="selected-path">{selectedField.labelKey ? $t(selectedField.labelKey) : selectedField.label}{selected.sectionKey ? ` · ${sectionLabel(schema, sections.find((section) => section._key === selected.sectionKey)?._type, $t("fields.section"))}` : ""}</p>
+      <p class="selected-path">{selectedField.labelKey ? $t(selectedField.labelKey) : selectedField.label}{selected.sectionKey ? ` · ${sectionLabel(schema, sections.find((section) => section._key === selected.sectionKey), $t("fields.section"))}` : ""}</p>
       <SchemaField
         {schema}
         {documents}

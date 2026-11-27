@@ -9,6 +9,12 @@ export interface SelectedField {
   sectionKey?: string;
 }
 
+export type RemovedSection = { section: Record<string, unknown>; index: number };
+
+export function restoreSection(sections: Record<string, unknown>[], { section, index }: RemovedSection) {
+  return [...sections.slice(0, index), section, ...sections.slice(index)];
+}
+
 export function sectionList(values: Record<string, unknown>): Record<string, unknown>[] {
   return Array.isArray(values.sections) ? (values.sections as Record<string, unknown>[]) : [];
 }
@@ -17,8 +23,18 @@ export function sectionTypeDef(schema: Schema, type: unknown) {
   return schema.objects.find((object) => object.name === type && object.type === "section");
 }
 
-export function sectionLabel(schema: Schema, type: unknown, fallback = translate("fields.section")): string {
-  return sectionTypeDef(schema, type)?.title ?? String(type ?? fallback);
+export function sectionLabel(schema: Schema, section: Record<string, unknown> | undefined, fallback = translate("fields.section")): string {
+  const def = sectionTypeDef(schema, section?._type);
+  const label = def?.title ?? String(section?._type ?? fallback);
+  if (!section || !def) return label;
+  const keys = def.fields.filter(field => field.type === "string" || field.type === "text").map(field => field.key);
+  for (const key of [...["title", "heading", "headline", "name"].filter(key => keys.includes(key)), ...keys]) {
+    const value = section[key];
+    if (typeof value !== "string" || !value.trim()) continue;
+    const text = value.trim().replace(/\s+/g, " ");
+    return `${label} · ${text.replace(/^(.{79}).{2,}$/u, "$1…")}`;
+  }
+  return label;
 }
 
 export function fieldForPath(schema: Schema, docType: DocumentDef, values: Record<string, unknown>, path: string): FieldDef | null {

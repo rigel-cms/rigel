@@ -38,6 +38,7 @@
   "fields.moveSectionDown": "Bajar la sección «{label}»",
   "fields.duplicateSection": "Duplicar la sección «{label}»",
   "fields.removeSection": "Eliminar la sección «{label}»",
+  "fields.restoreSection": "Restaurar «{label}»",
   "fields.sectionTypeToAdd": "Tipo de sección que se añadirá",
   "fields.chooseSection": "Elegir una sección…",
   "fields.addSection": "Añadir sección",

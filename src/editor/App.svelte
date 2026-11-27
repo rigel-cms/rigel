@@ -15,7 +15,7 @@
   } from "../manifest/types";
   import Field from "./lib/Field.svelte";
   import RevertField, { setRevert } from "./lib/RevertField.svelte";
-  import { fieldRevert } from "./lib/schema-edit";
+  import { fieldRevert, sectionList, type RemovedSection } from "./lib/schema-edit";
   import SitePreview from "./lib/SitePreview.svelte";
   import ImagePicker from "./lib/ImagePicker.svelte";
   import { configureMediaBackend, resetMediaPreviews, refreshMediaPreviews, mediaPreviews } from "./lib/media-backend";
@@ -77,6 +77,7 @@
   function restoreHistory(revision: RevisionDraft) {
     if (!history || history.context !== gitContext || history.current !== manifest || history.selection !== sel || history.version !== draftRevision || saveTask) { history = null; return; }
     history.context.assertActive?.();
+    removedSection = null;
     draft = JSON.parse(JSON.stringify(revision.values));
     bodyDraft = JSON.parse(JSON.stringify(revision.body));
     touch();
@@ -174,6 +175,7 @@
     if (record.creating) { requestNavigation(() => openRecovery(record, true)); return; }
     requestNavigation(() => {
       if (!sel || !sameSel(record.selection, sel) || record.scope !== recoveryScopeKey) return;
+      removedSection = null;
       draft = JSON.parse(JSON.stringify(record.values));
       bodyDraft = JSON.parse(JSON.stringify(record.body));
       recoverySource = record;
@@ -435,6 +437,7 @@
   let newEntry = $state<{ collection: string; post: CollectionPost } | null>(null);
   let newDocument = $state<{ type: string; id: string; slug: string } | null>(null);
   let docBase = $state<Record<string, unknown> | null>(null);
+  let removedSection = $state.raw<RemovedSection | null>(null);
   let documentReload = $state(0);
   if (import.meta.hot) import.meta.hot.on("rigel:content-updated", () => { if (!githubMode && !demoMode) documentReload += 1; });
   if (import.meta.hot) import.meta.hot.on("rigel:collections-updated", resetLocalArticles);
@@ -629,6 +632,7 @@
         const selection = sel;
         const docSel = sel?.kind === "document" ? sel : null;
         const creatingDoc = docSel !== null && newDocument?.id === docSel.id;
+        const savedRemoval = removedSection;
         try {
           if ((selection?.kind === "post" || (docSel && !activeDocType?.shared)) && Object.hasOwn(values, "slug")) {
             values.slug = normalizeUrlSlug(values.slug, $t);
@@ -649,6 +653,7 @@
           if (!res.ok) throw new Error((await res.text()) || $t("shell.saveFailedStatus", { status: res.status }));
           }
           if (docSel) {
+            if (removedSection === savedRemoval) removedSection = null;
             const list = manifest.documents ?? (manifest.documents = []);
             const existing = list.find((entry) => entry.id === docSel.id);
             if (existing) existing.data = values;
@@ -1081,6 +1086,7 @@
   }
 
   function openSelection(next: Sel | null) {
+    removedSection = null;
     flushRecovery(); releaseRecovery();
     recoveryOffer = null; recoveryId = null; recoverySource = null;
     const revision = ++articleRevision;
@@ -1240,6 +1246,10 @@
   }
 
   function updateDraft(next: Record<string, unknown>) {
+    if (removedSection && next.sections !== draft.sections) {
+      const before = sectionList(draft), after = sectionList(next);
+      if (after.length !== before.length || after.some((item, i) => item._key !== before[i]._key)) removedSection = null;
+    }
     draft = next;
     touch();
   }
@@ -1712,11 +1722,12 @@
         {/snippet}
         {#if standaloneDocument}
           <div class="document-form">
-            <SchemaPanel metadata={entryMetadata} {schema} docType={activeDocType} values={draft} docId={sel.id} selected={null} creating={newDocument?.id === sel.id} pending={[]} documents={manifest.documents ?? []} focusToken={0} devMode={settings.devMode} onchange={updateDraft} onselect={() => {}} oneditdocument={(id) => { const doc = manifest.documents?.find(doc => doc.id === id); if (doc) select({ kind: "document", type: doc.type, id }); }} />
+            <SchemaPanel bind:removedSection metadata={entryMetadata} {schema} docType={activeDocType} values={draft} docId={sel.id} selected={null} creating={newDocument?.id === sel.id} pending={[]} documents={manifest.documents ?? []} focusToken={0} devMode={settings.devMode} onchange={updateDraft} onselect={() => {}} oneditdocument={(id) => { const doc = manifest.documents?.find(doc => doc.id === id); if (doc) select({ kind: "document", type: doc.type, id }); }} />
           </div>
         {:else}
         <VisualEditor
           metadata={entryMetadata}
+          bind:removedSection
           formats={manifest.preview?.formats}
           docId={sel.id}
           {schema}

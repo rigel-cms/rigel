@@ -9,23 +9,29 @@
   import editorStyles from "../styles.css?inline";
   import type { ArticleBody } from "../../article-body";
   import { bindPreviewDocument, patchPreview } from "../../preview";
+  import type { FieldFormat } from "../../field-format";
   import { anchorValue } from "../../preview";
   import SchemaPanel from "./SchemaPanel.svelte";
   import SidebarIcon from "./SidebarIcon.svelte";
   import Icon from "./Icon.svelte";
   import PreviewFrame from "./PreviewFrame.svelte";
   import { isTypingTarget, matchShortcut, shortcutAria, shortcutOverlayOpen, type ShortcutId } from "./shortcuts";
-  import { fieldForPath, replaceAt, type SelectedField } from "./schema-edit";
+  import { fieldForPath, replaceAt, type RemovedSection, type SelectedField } from "./schema-edit";
   import type { ContentDocument, DocumentDef, Schema } from "../../schema/types";
 
   let {
-    docId, schema, docType, values, previewValues, documents = {}, previewPath, websitePath, ondelete, deleteDisabled = false, body = "", bodyInline = false, onbody = () => {}, properties, metadata, creating, devMode, reloadToken = 0, onchange, oneditdocument = () => {}, shortcutsEnabled = true, onshortcut = () => {},
+    removedSection = $bindable<RemovedSection | null>(null),
+    copiedSection = $bindable<Record<string, unknown> | null>(null),
+    docId, schema, docType, values, previewValues, formats, documents = {}, previewPath, websitePath, ondelete, deleteDisabled = false, body = "", bodyInline = false, onbody = () => {}, properties, metadata, creating, devMode, reloadToken = 0, onchange, oneditdocument = () => {}, shortcutsEnabled = true, onshortcut = () => {},
   }: {
+    removedSection?: RemovedSection | null;
+    copiedSection?: Record<string, unknown> | null;
     docId: string;
     schema?: Schema;
     docType?: DocumentDef;
     values: Record<string, unknown>;
     previewValues?: Record<string, unknown>;
+    formats?: Record<string, FieldFormat>;
     documents?: Record<string, Record<string, unknown>>;
     previewPath: string | null;
     websitePath?: string | null;
@@ -164,7 +170,7 @@
   function patch() {
     const doc = docElement();
     if (!doc) return;
-    patchPreview(doc, previewValues ?? values, body, { documents, primary: docId, editingBody });
+    patchPreview(doc, previewValues ?? values, body, { documents, primary: docId, editingBody, formats });
     for (const button of doc.querySelectorAll<HTMLButtonElement>('[data-rigel-edit-video]')) button.hidden = !inlineBodyEnabled || mode !== "edit";
     const signature = (Array.isArray(values.sections) ? (values.sections as Record<string, unknown>[]) : [])
       .map((section) => `${section._key}:${section._type}`)
@@ -189,6 +195,15 @@
       .map(element => element.getAttribute("data-rigel-richtext")!)
       .filter(path => path !== "$body" && inlineMarkdownPath(path)))];
     if (paths.length !== richtextPaths.length || paths.some((path, index) => path !== richtextPaths[index])) richtextPaths = paths;
+    if (!doc) return;
+    let style = doc.querySelector<HTMLStyleElement>('style[data-rigel-edit-targets]');
+    if (!style) { style = doc.createElement("style"); style.dataset.rigelEditTargets = ""; doc.head.append(style); }
+    const selectors = mode !== "edit" ? [] : [
+      ...(inlineBodyEnabled ? ['[data-rigel-richtext="$body"]'] : []),
+      ...paths.map(path => `[data-rigel-richtext="${CSS.escape(path)}"][data-rigel-doc="${CSS.escape(docId)}"]`),
+    ];
+    const css = selectors.length ? `${selectors.join(",")} { min-height: 40px; }` : "";
+    if (style.textContent !== css) style.textContent = css;
   }
 
   function fieldPathFrom(element: HTMLElement): { path: string; doc: string } | null {
@@ -377,7 +392,7 @@
     const target = eventElement(event.target);
     if (!target) return;
     const element = target.closest<HTMLElement>("[data-rigel-text]");
-    if (!element) return;
+    if (!element || element.hasAttribute("data-rigel-format")) return;
     const field = fieldPathFrom(element);
     if (!field || field.doc !== docId) return;
     const def = fieldForPath(schema, docType, values, field.path);
@@ -615,6 +630,8 @@
     {@render properties(selected, focusToken, inlineBodyEnabled || inlineBodyLoading, focusBody, inlineBodyLoading, richtextPaths, editField)}
   {:else if panelOpen && schema && docType}
     <SchemaPanel
+      bind:removedSection
+      bind:copiedSection
       {metadata}
       {schema}
       {docType}

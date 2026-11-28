@@ -60,7 +60,7 @@ window.previewTest = {
   article(next) { url = next; consumer = 'article'; }, preference(next) { bodyInline = next; },
   events() { return events; }
 };
-function loaded() { frame.contentDocument.querySelector('h1').textContent = value; events.push({type:'ready', time: performance.now(), url}); }
+function loaded() { frame.contentDocument.querySelector('h1').textContent = value; events.push({type:'ready', time: performance.now(), url, inert:frame.inert, loader:!!document.querySelector('.preview-loading')}); }
 </script>
 <div class="rigel" style="display:block;height:700px">
 <button onclick={() => layout = layout === 'visual' ? 'legacy' : 'visual'}>Properties</button>
@@ -125,25 +125,24 @@ try {
   }
   const wait = (expression, label) => until(() => evaluate(expression), label);
   const busy = `document.querySelector('.preview-frame')?.getAttribute('aria-busy') === 'true'`;
+  const pendingFrame = `${busy} && !!document.querySelector('iframe[inert][aria-hidden="true"]') && !document.querySelector('.preview-frame iframe:not([inert]), .preview-loading')`;
   const idle = `document.querySelector('iframe')?.classList.contains('revealed') && !document.querySelector('.preview-loading')`;
   const navigate = url => evaluate(`previewTest.navigate(${JSON.stringify(url)})`);
   const screenshot = async name => { const r = await cdp('Page.captureScreenshot'); await writeFile(path.join(scratch,name),Buffer.from(r.data,'base64')); };
   await cdp('Runtime.enable'); await cdp('Page.enable');
   await cdp('Emulation.setDeviceMetricsOverride', {width:1200,height:850,deviceScaleFactor:1,mobile:false});
   await cdp('Page.navigate', {url:origin});
-  await wait(busy, 'initial loading');
-  assert.equal(await evaluate(`document.querySelector('iframe').inert && document.querySelector('iframe').getAttribute('aria-hidden') === 'true'`), true);
-  await screenshot('loading.png');
   await wait(idle, 'fast reveal');
   const elapsed = await evaluate(`{const e=previewTest.events(); e.find(x=>x.type==='ready').time-e[0].time}`);
-  assert(elapsed >= 490 && elapsed < 1500, `fast minimum: ${elapsed}ms`); checks++;
+  assert(elapsed < 450, `fast reveal without a minimum hold: ${elapsed}ms`);
+  assert.equal(await evaluate(`{const e=previewTest.events().at(-1); e.inert && !e.loader}`), true, 'fast preview binds while inert without a loading splash'); checks++;
   assert.equal(await evaluate(`document.querySelector('iframe').contentDocument.querySelector('h1').textContent`), 'Unsaved title'); checks++;
   await wait(`getComputedStyle(document.querySelector('iframe')).opacity === '1'`, 'first fade complete');
   await navigate('/slow?delay=800&assets');
-  await wait(busy, 'slow same-origin HTML');
-  await delay(550);
-  assert.equal(await evaluate(busy), true);
-  assert.equal(await evaluate(`document.querySelector('iframe').inert`), true);
+  await wait(pendingFrame, 'slow same-origin HTML starts inert without a splash');
+  await wait(`${busy} && !!document.querySelector('.preview-loading')`, 'slow loader appears');
+  assert.equal(await evaluate(`!!document.querySelector('iframe[inert][aria-hidden="true"]')`), true);
+  await screenshot('loading.png');
   await evaluate(`document.querySelector('.rigel > button').click()`);
   assert.equal(await evaluate(`!!document.querySelector('.site-preview')`), true); checks++;
   await wait(`!!document.querySelector('iframe').contentDocument?.querySelector('h1')`, 'slow HTML parsed');
@@ -151,7 +150,6 @@ try {
   await wait(idle, 'slow assets and bounded unresolved fonts finish');
   assert.equal(await evaluate(`document.querySelector('iframe').contentDocument.querySelector('img').naturalWidth`), 8); checks++;
   await navigate(`${remoteOrigin}/fast`);
-  await wait(busy, 'cross-origin start');
   await wait(idle, 'cross-origin fast reveal');
   assert.equal(await evaluate(`document.querySelector('iframe').hasAttribute('srcdoc')`), true); checks++;
   await wait(`getComputedStyle(document.querySelector('iframe')).opacity === '1'`, 'cross-origin fade');
@@ -160,7 +158,7 @@ try {
   await delay(600);
   assert.equal(await evaluate(busy), true); checks++;
   await wait(idle, 'cross-origin slow assets');
-  await navigate('/fast?fade=1'); await wait(busy, 'fade start'); await wait(idle, 'fade reveal');
+  await navigate('/fast?fade=1&delay=50'); await wait(idle, 'fade reveal');
   await wait(`Number(getComputedStyle(document.querySelector('iframe')).opacity) > 0 && Number(getComputedStyle(document.querySelector('iframe')).opacity) < 1`, 'intermediate fade');
   const opacity = await evaluate(`Number(getComputedStyle(document.querySelector('iframe')).opacity)`);
   assert(opacity > 0 && opacity < 1, `visible fade intermediate opacity ${opacity}`); checks++;
@@ -169,13 +167,18 @@ try {
   await evaluate(`window.originalFrame=document.querySelector('iframe'); window.originalDoc=originalFrame.contentDocument; window.eventCount=previewTest.events().length; previewTest.edit('Edited while visible')`);
   await delay(600);
   assert.equal(await evaluate(`document.querySelector('iframe') === originalFrame && originalFrame.contentDocument === originalDoc && previewTest.events().length === eventCount && !originalFrame.inert`), true); checks++;
-  await evaluate(`previewTest.reload()`); await wait(busy, 'reload loader'); await wait(idle, 'reload reveal');
+  await evaluate(`previewTest.reload()`); await wait(`${idle} && document.querySelector('iframe') !== originalFrame`, 'reload reveal');
   assert.equal(await evaluate(`document.querySelector('iframe').contentDocument.querySelector('h1').textContent`), 'Edited while visible'); checks++;
   await navigate(`${remoteOrigin}/slow?delay=1000`); await wait(busy, 'stale fetch');
   await navigate('/latest'); await wait(idle, 'latest wins'); await delay(1100);
   assert.equal(await evaluate(`document.querySelector('iframe').contentDocument.URL.endsWith('/latest') && !document.querySelector('.preview-loading')`), true); checks++;
-  await navigate('/fast?stale-settle=1'); await wait(busy, 'stale settling'); await delay(100); await navigate('/latest?next=1'); await wait(busy, 'new settle');
-  await delay(350); assert.equal(await evaluate(busy), true); await wait(idle, 'new settle complete'); checks++;
+  await evaluate(`document.querySelector('.preview-frame').addEventListener('load', e => Object.defineProperty(e.target.contentDocument.fonts, 'ready', {get() { window.settling = true; return new Promise(() => {}); }}), {capture:true, once:true})`);
+  await navigate('/fast?stale-settle=1');
+  await wait('window.settling', 'stale frame waiting for fonts');
+  await navigate('/latest?next=1&delay=800'); await wait(pendingFrame, 'replacement starts inert');
+  await delay(300); assert.equal(await evaluate(`${busy} && document.querySelector('iframe').inert`), true);
+  await wait(idle, 'replacement bound');
+  assert.equal(await evaluate(`document.querySelector('iframe').contentDocument.URL.endsWith('/latest?next=1&delay=800')`), true); checks++;
   await navigate(`${remoteOrigin}/missing`); await wait(`previewTest.events().at(-1)?.type === 'error'`, 'HTTP failure');
   assert.equal(await evaluate(`!document.querySelector('.preview-loading') && document.querySelector('.preview-frame').getAttribute('aria-busy') === 'false'`), true); checks++;
   await navigate('/slow?delay=20500'); await wait(busy, 'stalled document');
@@ -186,12 +189,14 @@ try {
   await cdp('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'reduce'}]});
   await navigate('/fast?reduced=1'); await wait(idle, 'reduced motion');
   const reduced = await evaluate(`{const e=previewTest.events(); e.at(-1).time-e.at(-2).time}`);
-  assert(reduced < 450, `reduced motion skips minimum: ${reduced}ms`);
+  assert(reduced < 450, `fast reduced motion reveal: ${reduced}ms`);
+  assert.equal(await evaluate(`previewTest.events().at(-1).loader`), false);
   assert.equal(await evaluate(`getComputedStyle(document.querySelector('iframe')).transitionDuration`), '0s'); checks++;
   await cdp('Emulation.setDeviceMetricsOverride', {width:390,height:800,deviceScaleFactor:1,mobile:true});
   await screenshot('mobile.png');
   assert.equal(await evaluate(`document.documentElement.scrollWidth <= innerWidth`), true); checks++;
-  await navigate('/slow?delay=900'); await wait(busy, 'unmount pending');
+  await navigate('/slow?delay=900'); await wait(pendingFrame, 'reduced motion also delays the loader');
+  await wait(`document.querySelector('.preview-spinner') && getComputedStyle(document.querySelector('.preview-spinner')).animationName === 'none'`, 'static reduced-motion loader');
   await evaluate(`window.countBeforeUnmount=previewTest.events().length; previewTest.unmount()`); await delay(1200);
   assert.equal(await evaluate(`previewTest.events().length === countBeforeUnmount && !document.querySelector('.preview-loading')`), true); checks++;
   await evaluate(`previewTest.layout('visual'); previewTest.consumer()`);
@@ -208,7 +213,7 @@ try {
   await cdp('Emulation.setDeviceMetricsOverride', {width:1200,height:850,deviceScaleFactor:1,mobile:false});
   await evaluate(`previewTest.article('/slow?delay=900&body')`);
   await wait(busy, 'article preview pending');
-  await evaluate(`document.querySelector('.visual-actions button').click()`);
+  await evaluate(`{ const button = document.querySelector('.visual-actions button'); if (button.getAttribute('aria-pressed') !== 'true') button.click(); }`);
   await wait(`!!${bodyPanel}`, 'article properties panel');
   assert.equal(await evaluate(inlinePending), true, 'inline preference must not mount the sidebar BlockEditor while preview is pending'); checks++;
   await delay(450);
@@ -216,6 +221,23 @@ try {
   await screenshot('article-pending.png');
   await wait(idle, 'article preview ready');
   assert.equal(await evaluate(inlineReady), true); checks++;
+  const articleAnchor = `document.querySelector('iframe').contentDocument.querySelector('[data-rigel-richtext="$body"]')`;
+  assert.equal(await evaluate(`${articleAnchor}.textContent.trim()`), '');
+  assert(await evaluate(`${articleAnchor}.getBoundingClientRect().height >= 40`), 'empty article body has a clickable area before editing'); checks++;
+  await evaluate(`document.querySelectorAll('.mode-toggle button')[0].click()`);
+  await wait(`${articleAnchor}.getBoundingClientRect().height === 0`, 'browse mode preserves empty website layout'); checks++;
+  await evaluate(`document.querySelectorAll('.mode-toggle button')[1].click()`);
+  await wait(`${articleAnchor}.getBoundingClientRect().height >= 40`, 'edit mode restores empty target');
+  const point = await evaluate(`(() => { const f = document.querySelector('iframe').getBoundingClientRect(); const r = ${articleAnchor}.getBoundingClientRect(); return { x: f.left + r.left + r.width / 2, y: f.top + r.top + r.height / 2 }; })()`);
+  await cdp('Input.dispatchMouseEvent', {type:'mousePressed', ...point, button:'left', clickCount:1});
+  await cdp('Input.dispatchMouseEvent', {type:'mouseReleased', ...point, button:'left', clickCount:1});
+  await wait(`${articleAnchor}.isContentEditable`, 'clicking empty body starts inline editing');
+  await cdp('Input.insertText', {text:'New article content'});
+  await wait(`${articleAnchor}.textContent.includes('New article content')`, 'typing in initially empty article'); checks++;
+  await evaluate(`previewTest.reload()`); await wait(busy, 'typed article reload'); await wait(idle, 'typed article ready');
+  assert.equal(await evaluate(`${articleAnchor}.textContent`), 'New article content', 'inline edits reach the unsaved draft'); checks++;
+  await evaluate(`{ const button = document.querySelector('.visual-actions button'); if (button.getAttribute('aria-pressed') !== 'true') button.click(); }`);
+  await wait(inlineReady, 'properties reopened');
   await evaluate(`${bodyPanel}.querySelector('button').click()`);
   await wait(`document.querySelector('iframe')?.contentDocument?.querySelector('[data-rigel-richtext="$body"]')?.getAttribute('contenteditable') === 'true'`, 'sidebar button starts inline body editing'); checks++;
   await evaluate(`previewTest.reload()`); await wait(busy, 'article reload pending');

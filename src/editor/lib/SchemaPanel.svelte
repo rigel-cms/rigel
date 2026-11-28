@@ -2,6 +2,8 @@
   import type { Snippet } from "svelte";
   import { t } from "../i18n";
   import SchemaField from "./SchemaField.svelte";
+  import RevertField from "./RevertField.svelte";
+  import { createToast } from "./toasts";
   import Icon from "./Icon.svelte";
   import PropertiesTabs from "./PropertiesTabs.svelte";
   import SeoGuidance from "./SeoGuidance.svelte";
@@ -11,22 +13,29 @@
     blankItem,
     duplicateItem,
     fieldForPath,
+    insertItemCopy,
     moveItem,
     replaceAt,
+    restoreSection,
     sectionLabel,
     sectionList,
     sectionTypeDef,
+    type RemovedSection,
     type SelectedField,
   } from "./schema-edit";
-  import { resolvePath } from "../../schema/paths";
-  import { isSeoField } from "../../manifest/seo";
-  import type { ContentDocument, DocumentDef, Schema } from "../../schema/types";
+  import { cloneJson, resolvePath } from "../../schema/paths";
+  import { fieldGroup } from "../../manifest/seo";
+  import type { ContentDocument, DocumentDef, FieldDef, Schema } from "../../schema/types";
   import { slugify } from "../../slugs";
   import { isProtectedDocument } from "../../schema/deletion";
 
   let {
+    removedSection = $bindable<RemovedSection | null>(null),
+    copiedSection = $bindable<Record<string, unknown> | null>(null),
     metadata, schema, docType, values, docId, selected, creating, pending, documents, focusToken, devMode, pagePath = null, ondelete, deleteDisabled = false, inlineFields = [], oneditfield = () => {}, onchange, onselect, oneditdocument,
   }: {
+    removedSection?: RemovedSection | null;
+    copiedSection?: Record<string, unknown> | null;
     metadata?: Snippet;
     schema: Schema;
     docType: DocumentDef;
@@ -53,23 +62,29 @@
   let addType = $state("");
   const protectedPage = $derived(isProtectedDocument(docType, docId.slice(docType.name.length + 1)));
   const sections = $derived(sectionList(values));
-  const allowedTypes = $derived(schema.objects.filter((object) => object.type === "section"));
+  const sectionField = $derived(docType.fields.find(field => field.key === "sections" && field.type === "array"));
+  const allowedTypes = $derived(schema.objects.filter(object => object.type === "section" && sectionField?.items?.some(item => item.type === "object" && item.name === object.name)));
+  const hasRoom = $derived(sectionField?.max === undefined || sections.length < sectionField.max);
+  const canPaste = $derived(!docType.shared && hasRoom && allowedTypes.some(type => type.name === copiedSection?._type));
+  const anchor = $derived(selected?.docId === docId ? sections.findIndex(section => section._key === selected?.sectionKey) : -1);
+  const pasteIndex = $derived(anchor < 0 ? sections.length : anchor + 1);
   const selectedField = $derived(selected?.docId === docId ? fieldForPath(schema, docType, values, selected.path) : null);
   const selectedSection = $derived(selected?.sectionKey ? sectionTypeDef(schema, sections.find((section) => section._key === selected?.sectionKey)?._type) : undefined);
   const selectedValue = $derived(selected && selectedField ? resolvePath(values, selected.path).value : undefined);
   const docFields = $derived(docType.fields.filter((field) => field.key !== "sections" && (docType.shared || field.key !== "slug")));
-  const seoFields = $derived(docType.shared ? [] : docFields.filter(field => isSeoField(field.key)));
+  const seoFields = $derived(docType.shared ? [] : docFields.filter(field => fieldGroup(field) === "seo"));
 
   $effect(() => {
     void focusToken;
     const path = selected?.docId === docId ? selected.path : "";
     const sectionKey = selected?.docId === docId ? selected.sectionKey : undefined;
-    tab = docType.shared || sectionKey || path.includes(".") ? "content" : isSeoField(path) ? "seo" : "page";
+    const rootField = docFields.find(field => field.key === path.split(".")[0]);
+    tab = docType.shared || sectionKey || path === "sections" || path.startsWith("sections.") ? "content" : rootField ? fieldGroup(rootField) : "page";
     if (!focusToken || !host) return;
     let cancelled = false;
     void tick().then(() => {
       if (cancelled) return;
-      const properties = host.querySelector(sectionKey ? ".section-properties" : isSeoField(path) && !docType.shared ? ".seo-fields" : ".document-properties");
+      const properties = host.querySelector(sectionKey ? ".section-properties" : docType.shared ? ".document-properties" : `#properties-${tab}`);
       const field = [...properties?.querySelectorAll<HTMLElement>("[data-schema-path]") ?? []].find((element) => element.dataset.schemaPath === path);
       const scope = field ?? properties;
       const target = scope?.querySelector<HTMLElement>('[contenteditable="true"]')
@@ -86,8 +101,8 @@
   }
 
   function addSection() {
-    const def = schema.objects.find((object) => object.name === addType && object.type === "section");
-    if (!def) return;
+    const def = allowedTypes.find(object => object.name === addType);
+    if (!def || !hasRoom) return;
     const section = blankItem(def.fields);
     section._type = addType;
     setSections([...sections, section]);
@@ -95,8 +110,34 @@
     addType = "";
   }
 
-  function removeSection(index: number) {
+  function copySection(section: Record<string, unknown>) {
+    copiedSection = cloneJson(section);
+    createToast({ kind: "info", message: $t("fields.sectionCopied", { label: sectionLabel(schema, section) }) });
+  }
+
+  function pasteSection() {
+    if (!copiedSection || !canPaste) return;
+    const index = pasteIndex;
+    const next = insertItemCopy(sections, index, copiedSection);
+    setSections(next);
+    onselect({ docId, path: "", sectionKey: String(next[index]._key) });
+  }
+
+  async function removeSection(index: number) {
+    const section = cloneJson(sections[index]);
     setSections(sections.filter((_, position) => position !== index));
+    removedSection = { section, index };
+    await tick();
+    host.querySelector<HTMLButtonElement>(".restore-section")?.focus();
+  }
+
+  async function restoreRemoved() {
+    if (!removedSection) return;
+    const { section } = removedSection;
+    setSections(restoreSection(sections, removedSection));
+    removedSection = null;
+    await tick();
+    host.querySelector<HTMLButtonElement>(`[data-section-key="${CSS.escape(String(section._key))}"] .structure-row`)?.focus();
   }
 
   let dragging = $state<string | null>(null);
@@ -124,7 +165,7 @@
     const list = document.elementFromPoint(x, y)?.closest('.structure-list');
     const source = pointer?.handle.closest('li');
     if (!list || source?.parentElement !== list || pointer?.docId !== docId) return null;
-    const rows = [...list.children];
+    const rows = [...list.querySelectorAll(":scope > [data-section-key]")];
     const before = rows.findIndex(row => { const rect = row.getBoundingClientRect(); return y < rect.top + rect.height / 2; });
     const insertion = before < 0 ? rows.length : before;
     const from = sections.findIndex(section => section._key === pointer?.key);
@@ -150,7 +191,7 @@
     const index = insertion > from ? insertion - 1 : insertion;
     next.splice(index, 0, section);
     setSections(next);
-    message = $t("fields.sectionMoved", { label: sectionLabel(schema, section._type), position: index + 1, count: next.length });
+    message = $t("fields.sectionMoved", { label: sectionLabel(schema, section), position: index + 1, count: next.length });
   }
 
   async function moveWithKeyboard(event: KeyboardEvent, index: number) {
@@ -161,7 +202,7 @@
     const position = index + delta;
     if (position < 0 || position >= sections.length) return;
     const handle = event.currentTarget as HTMLButtonElement;
-    const label = sectionLabel(schema, sections[index]._type);
+    const label = sectionLabel(schema, sections[index]);
     setSections(moveItem(sections, index, delta) as Record<string, unknown>[]);
     message = $t("fields.sectionMoved", { label, position: position + 1, count: sections.length });
     await tick();
@@ -172,6 +213,9 @@
 <svelte:window onpointermove={dragPointer} onpointerup={finishDrag} onpointercancel={cancelDrag} onkeydown={event => { if (event.key === 'Escape' && pointer) { event.preventDefault(); cancelDrag(); message = $t('fields.menuMoveCancelled'); } }} />
 
 <div class="schema-panel" bind:this={host}>
+  {#snippet documentField(field: FieldDef)}
+    <SchemaField {schema} {documents} {devMode} {inlineFields} {oneditfield} {field} base={field.key} value={values[field.key]} onvalue={(next) => onchange(replaceAt(values, field.key, next))} />
+  {/snippet}
   {#if docType.shared}
     <p class="shared-badge"><Icon name="info" size={12} /> {$t(docType.demo ? "fields.demoContentNotice" : "fields.sharedContentNotice")}</p>
   {/if}
@@ -180,14 +224,15 @@
   <section class="document-properties">
     <h3>{$t(docType.shared ? "fields.content" : "fields.pageProperties")}</h3>
     {#if !docType.shared}
-      <label><span>{$t("fields.urlSlug")}</span><input type="text" value={String(values.slug ?? docId.slice(docType.name.length + 1))} oninput={(event) => onchange({ ...values, slug: event.currentTarget.value })} onblur={() => { if (Object.hasOwn(values, "slug")) onchange({ ...values, slug: slugify(String(values.slug)) }); }} /></label>
+      <div class="revertible">
+        <label><span>{$t("fields.urlSlug")}</span><input type="text" value={String(values.slug ?? docId.slice(docType.name.length + 1))} oninput={(event) => onchange({ ...values, slug: event.currentTarget.value })} onblur={() => { if (Object.hasOwn(values, "slug")) onchange({ ...values, slug: slugify(String(values.slug)) }); }} /></label>
+        <RevertField path="slug" label={$t("fields.urlSlug")} />
+      </div>
       <p class="hint">{$t("fields.documentSlugHint")}</p>
       <label class="page-path"><span>{$t("shell.websiteRoute")}</span><input type="text" value={pagePath ?? $t("shell.notConfigured")} readonly /></label>
     {/if}
-    {#each docFields.filter(field => docType.shared || !isSeoField(field.key)) as field (field.key)}
-      <div data-schema-path={field.key}>
-        <SchemaField {schema} {documents} {devMode} {inlineFields} {oneditfield} {field} base={field.key} value={values[field.key]} onvalue={(next) => onchange(replaceAt(values, field.key, next))} />
-      </div>
+    {#each docFields.filter(field => docType.shared || fieldGroup(field) === "page") as field (field.key)}
+      {@render documentField(field)}
     {/each}
   </section>
   {#if creating}
@@ -202,35 +247,57 @@
   {#if !docType.shared && metadata}{@render metadata()}{/if}
   </div>
   <div id="properties-content" role={docType.shared ? undefined : "tabpanel"} aria-labelledby={docType.shared ? undefined : "properties-tab-content"} hidden={tab !== "content"}>
-  {#if sections.length || values.sections !== undefined}
+  {#if !docType.shared}
+    <section class="document-content">
+      {#each docFields.filter(field => fieldGroup(field) === "content") as field (field.key)}
+        {@render documentField(field)}
+      {/each}
+    </section>
+  {/if}
+  {#if allowedTypes.length || sections.length || values.sections !== undefined}
     <section>
       <h3>{$t("fields.structure")}</h3>
       <p id="section-reorder-hint" class="reorder-status">{$t("fields.sectionReorderHint")}</p>
       <p class="reorder-status" role="status" aria-live="polite">{message}</p>
       <ul class="structure-list">
+        {#snippet pasteRow()}
+          {#if canPaste && copiedSection}
+            <li class="paste-section"><button type="button" onclick={pasteSection}>{$t("fields.pasteSection", { label: sectionLabel(schema, copiedSection) })}</button></li>
+          {/if}
+        {/snippet}
+        {#snippet restoreRow(removed: RemovedSection)}
+          <li class="removed-section"><button type="button" class="restore-section" onclick={restoreRemoved}><span>{$t("fields.restoreSection", { label: sectionLabel(schema, removed.section, $t("fields.section")) })}</span><Icon name="arrowUUpLeft" /></button></li>
+        {/snippet}
         {#each sections as section, index (section._key)}
+          {@const label = sectionLabel(schema, section, $t("fields.section"))}
+          {#if pasteIndex === index}{@render pasteRow()}{/if}
+          {#if removedSection?.index === index}{@render restoreRow(removedSection)}{/if}
           <li class:active={selected?.sectionKey === section._key} class:is-dragging={dragging === section._key} class:drop-before={target === index} class:drop-after={target === sections.length && index === sections.length - 1} data-section-key={section._key}>
-            <button type="button" class="outlined icon-only section-drag" aria-label={$t("fields.reorderSection", { label: sectionLabel(schema, section._type) })} aria-describedby="section-reorder-hint" onpointerdown={event => startDrag(event, String(section._key))} onlostpointercapture={cancelDrag} onkeydown={event => moveWithKeyboard(event, index)}><Icon name="dotsSixVertical" /></button>
-            <button type="button" class="structure-row" onclick={() => onselect({ docId, path: "", sectionKey: String(section._key) })}>
-              <span>{sectionLabel(schema, section._type, $t("fields.section"))}</span>
+            <button type="button" class="outlined icon-only section-drag" aria-label={$t("fields.reorderSection", { label })} aria-describedby="section-reorder-hint" onpointerdown={event => startDrag(event, String(section._key))} onlostpointercapture={cancelDrag} onkeydown={event => moveWithKeyboard(event, index)}><Icon name="dotsSixVertical" /></button>
+            <button type="button" class="structure-row" data-tooltip={label} onclick={() => onselect({ docId, path: "", sectionKey: String(section._key) })}>
+              <span>{label}</span>
               {#if devMode}<span class="schema-key">{section._key}</span>{/if}
             </button>
             <div class="structure-actions">
-              <button type="button" aria-label={$t("fields.duplicateSection", { label: sectionLabel(schema, section._type) })} data-tooltip={$t("fields.duplicate")} onclick={() => setSections(duplicateItem(sections, index) as Record<string, unknown>[])}>⧉</button>
-              <button type="button" aria-label={$t("fields.removeSection", { label: sectionLabel(schema, section._type) })} data-tooltip={$t("fields.remove")} onclick={() => removeSection(index)}>×</button>
+              {#if !docType.shared}<button type="button" aria-label={$t("fields.copySection", { label })} data-tooltip={$t("fields.copySection", { label })} onclick={() => copySection(section)}><Icon name="clipboard" size={16} /></button>{/if}
+              <button type="button" disabled={!hasRoom} aria-label={$t("fields.duplicateSection", { label })} data-tooltip={$t("fields.duplicate")} onclick={() => setSections(duplicateItem(sections, index))}>⧉</button>
+              <button type="button" aria-label={$t("fields.removeSection", { label })} data-tooltip={$t("fields.remove")} onclick={() => removeSection(index)}>×</button>
             </div>
           </li>
         {/each}
+        {#if removedSection?.index === sections.length}{@render restoreRow(removedSection)}{/if}
+        {#if pasteIndex === sections.length}{@render pasteRow()}{/if}
       </ul>
+      {#if copiedSection && !docType.shared && !canPaste}<p class="hint">{$t("fields.cannotPasteSection", { label: sectionLabel(schema, copiedSection) })}</p>{/if}
       <div class="add-section">
         <Select ariaLabel={$t("fields.sectionTypeToAdd")} value={addType} onchange={next => { addType = String(next); }} options={[{ value: "", label: $t("fields.chooseSection") }, ...allowedTypes.map(type => ({ value: type.name, label: type.title }))]} />
-        <button type="button" class="outlined" disabled={!addType} onclick={addSection}>{$t("fields.addSection")}</button>
+        <button type="button" class="outlined" disabled={!hasRoom || !allowedTypes.some(type => type.name === addType)} onclick={addSection}>{$t("fields.addSection")}</button>
       </div>
       {#if pending.length}<p class="panel-note" role="status">{$t("fields.pendingSections", { count: pending.length })}</p>{/if}
     </section>
   {/if}
 
-  {#if selectedSection || (selectedField && selected?.path.includes("."))}
+  {#if selectedSection || (selectedField && selected?.path.startsWith("sections."))}
   <section class="section-properties">
     <h3>{$t("fields.sectionProperties")}</h3>
     {#if selectedSection && selected?.sectionKey}
@@ -255,7 +322,7 @@
         </div>
       {/each}
     {:else if selectedField && selected}
-      <p class="selected-path">{selectedField.labelKey ? $t(selectedField.labelKey) : selectedField.label}{selected.sectionKey ? ` · ${sectionLabel(schema, sections.find((section) => section._key === selected.sectionKey)?._type, $t("fields.section"))}` : ""}</p>
+      <p class="selected-path">{selectedField.labelKey ? $t(selectedField.labelKey) : selectedField.label}{selected.sectionKey ? ` · ${sectionLabel(schema, sections.find((section) => section._key === selected.sectionKey), $t("fields.section"))}` : ""}</p>
       <SchemaField
         {schema}
         {documents}
@@ -278,7 +345,7 @@
       <h3>{$t("fields.seo")}</h3>
       {#each seoFields as field (field.key)}
         <div data-schema-path={field.key}>
-          <SchemaField {schema} {documents} {devMode} {inlineFields} {oneditfield} {field} base={field.key} value={values[field.key]} onvalue={(next) => onchange(replaceAt(values, field.key, next))} />
+          {@render documentField(field)}
           <SeoGuidance field={field.key} value={values[field.key]} />
         </div>
       {/each}

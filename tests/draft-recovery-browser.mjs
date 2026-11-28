@@ -16,7 +16,13 @@ export async function runRecovery({ cdp, evaluate, wait, click, shot, origin, wr
     await wait(`!document.querySelector('.unsaved-dialog') && !!document.querySelector('.welcome')`);
   };
   await navigate('#/copy/home'); await wait(`!!document.querySelector('${input}')`);
+  await evaluate(`document.querySelector('${input}').focus()`);
+  const height = await evaluate(`document.querySelector('${input}').closest('section').offsetHeight`);
   await set(input, 'Recovered page title');
+  await wait(`document.querySelector('button.field-revert svg')?.parentElement.checkVisibility({ visibilityProperty: true })`);
+  assert.equal(await evaluate(`document.querySelector('${input}').closest('section').offsetHeight`), height, 'showing revert does not move the form');
+  await evaluate(`document.querySelector('.save-button').focus()`);
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector('.field-revert')).visibility`), 'hidden');
   await reload();
   await wait(`!!document.querySelector('.recovery-notice')`);
   assert.equal(await evaluate(`document.querySelector('${input}').value`), 'Original title', 'no automatic restore');

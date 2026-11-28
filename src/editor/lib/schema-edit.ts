@@ -1,4 +1,4 @@
-import { cloneJson, newKey, regenerateKeys, setPath } from "../../schema/paths";
+import { cloneJson, newKey, regenerateKeys, resolvePath, setPath } from "../../schema/paths";
 import { translate } from "../i18n";
 import { isPlainObject, objectDef } from "../../schema/validate";
 import type { ContentDocument, DocumentDef, FieldDef, Schema } from "../../schema/types";
@@ -9,6 +9,12 @@ export interface SelectedField {
   sectionKey?: string;
 }
 
+export type RemovedSection = { section: Record<string, unknown>; index: number };
+
+export function restoreSection(sections: Record<string, unknown>[], { section, index }: RemovedSection) {
+  return [...sections.slice(0, index), section, ...sections.slice(index)];
+}
+
 export function sectionList(values: Record<string, unknown>): Record<string, unknown>[] {
   return Array.isArray(values.sections) ? (values.sections as Record<string, unknown>[]) : [];
 }
@@ -17,8 +23,18 @@ export function sectionTypeDef(schema: Schema, type: unknown) {
   return schema.objects.find((object) => object.name === type && object.type === "section");
 }
 
-export function sectionLabel(schema: Schema, type: unknown, fallback = translate("fields.section")): string {
-  return sectionTypeDef(schema, type)?.title ?? String(type ?? fallback);
+export function sectionLabel(schema: Schema, section: Record<string, unknown> | undefined, fallback = translate("fields.section")): string {
+  const def = sectionTypeDef(schema, section?._type);
+  const label = def?.title ?? String(section?._type ?? fallback);
+  if (!section || !def) return label;
+  const keys = def.fields.filter(field => field.type === "string" || field.type === "text").map(field => field.key);
+  for (const key of [...["title", "heading", "headline", "name"].filter(key => keys.includes(key)), ...keys]) {
+    const value = section[key];
+    if (typeof value !== "string" || !value.trim()) continue;
+    const text = value.trim().replace(/\s+/g, " ");
+    return `${label} · ${text.replace(/^(.{79}).{2,}$/u, "$1…")}`;
+  }
+  return label;
 }
 
 export function fieldForPath(schema: Schema, docType: DocumentDef, values: Record<string, unknown>, path: string): FieldDef | null {
@@ -94,16 +110,36 @@ export function moveItem(list: unknown[], index: number, delta: number): unknown
   return next;
 }
 
-export function duplicateItem(list: unknown[], index: number): unknown[] {
-  const item = list[index];
-  const copy = isPlainObject(item) ? regenerateKeys(cloneJson(item)) : item;
-  return [...list.slice(0, index + 1), copy, ...list.slice(index + 1)];
+export function insertItemCopy<T>(list: T[], index: number, item: T): T[] {
+  return [...list.slice(0, index), regenerateKeys(item), ...list.slice(index)];
+}
+
+export function duplicateItem<T>(list: T[], index: number): T[] {
+  return insertItemCopy(list, index + 1, list[index]);
 }
 
 export function replaceAt(values: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> {
   const next = cloneJson(values);
   if (!setPath(next, path, value)) return values;
   return next;
+}
+
+export function fieldRevert(draft: Record<string, unknown>, saved: Record<string, unknown> | null, path: string) {
+  if (!saved) return;
+  const split = path.lastIndexOf(".");
+  const key = path.slice(split + 1);
+  const prefix = path.slice(0, split);
+  const parent = (values: Record<string, unknown>) => split < 0 ? values : resolvePath(values, prefix).value;
+  const target = parent(draft);
+  const savedParent = parent(saved);
+  if (!isPlainObject(target) || (!isPlainObject(savedParent) && Object.hasOwn(target, "_key"))) return;
+  const before = resolvePath(saved, path), now = resolvePath(draft, path);
+  if (JSON.stringify(now.value) === JSON.stringify(before.value)) return;
+  return () => {
+    if (before.found) target[key] = cloneJson(before.value);
+    else delete target[key];
+    if (split >= 0 && !isPlainObject(savedParent) && !Object.keys(target).length) fieldRevert(draft, saved, prefix)?.();
+  };
 }
 
 export function referenceOptions(documents: ContentDocument[], to: string[]) {

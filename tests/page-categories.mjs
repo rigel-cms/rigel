@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer, build } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { collectionEntrance } from './navigation-motion.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const scratch = path.join(root, '_temp/page-categories');
@@ -96,7 +97,14 @@ try {
     await click('.palette [role=option]');
     await wait(`document.querySelector('.pages-search input')?.getAttribute('aria-label') === ${JSON.stringify('Search ' + label)}`);
   }
-  await click(collectionLink('blog'));
+  for (const reduced of ['reduce', 'no-preference']) {
+    await click('#nav-pages');
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reduced }] });
+    const { pane, delays, focusKept } = await evaluate(`(${collectionEntrance})()`);
+    assert.ok(focusKept);
+    assert.equal(pane, reduced === 'reduce' ? 0 : 1);
+    assert.ok(reduced === 'reduce' ? delays.every(value => value === null) : delays[0] === 0 && delays[1] > 0 && delays[2] > delays[1]);
+  }
   const blogTitles = await rowTitles();
   assert.equal(blogTitles.length, 3);
   for (const width of [390, 640, 768, 1024, 1280]) {

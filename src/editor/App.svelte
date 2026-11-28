@@ -5,6 +5,7 @@
   import { t, locale } from "./i18n";
   import { onMount, onDestroy, tick, untrack } from "svelte";
   import { selectionHash, resolveHash, createHashNavigation } from "./lib/hash-navigation";
+  import { revealPane, revealRows } from "./lib/navigation-motion";
   import { draftSnapshot, updateDraftField, contentCatalog, selectContent, replaceArticleBody, registerDraftTools, type DraftModelContext } from "./lib/webmcp";
   import { tooltipRoot } from "./lib/tooltip";
   onMount(() => tooltipRoot(document.body).destroy);
@@ -14,6 +15,8 @@
     CollectionPost,
   } from "../manifest/types";
   import Field from "./lib/Field.svelte";
+  import RevertField, { setRevert } from "./lib/RevertField.svelte";
+  import { fieldRevert, sectionList, type RemovedSection } from "./lib/schema-edit";
   import SitePreview from "./lib/SitePreview.svelte";
   import ImagePicker from "./lib/ImagePicker.svelte";
   import { configureMediaBackend, resetMediaPreviews, refreshMediaPreviews, mediaPreviews } from "./lib/media-backend";
@@ -75,6 +78,7 @@
   function restoreHistory(revision: RevisionDraft) {
     if (!history || history.context !== gitContext || history.current !== manifest || history.selection !== sel || history.version !== draftRevision || saveTask) { history = null; return; }
     history.context.assertActive?.();
+    removedSection = null;
     draft = JSON.parse(JSON.stringify(revision.values));
     bodyDraft = JSON.parse(JSON.stringify(revision.body));
     touch();
@@ -82,7 +86,7 @@
   }
   import { validateDemoSelection } from "./lib/demo-backend";
   import VisualEditor from "./lib/VisualEditor.svelte";
-  import { newDocumentFromTemplate } from "../schema/paths";
+  import { cloneJson, newDocumentFromTemplate } from "../schema/paths";
   import { isProtectedDocument, assertDocumentUnreferenced } from "../schema/deletion";
   import { previewUrl, previewPath } from "../preview";
   import type { ContentDocument, DocumentDef, Schema } from "../schema/types";
@@ -172,6 +176,7 @@
     if (record.creating) { requestNavigation(() => openRecovery(record, true)); return; }
     requestNavigation(() => {
       if (!sel || !sameSel(record.selection, sel) || record.scope !== recoveryScopeKey) return;
+      removedSection = null;
       draft = JSON.parse(JSON.stringify(record.values));
       bodyDraft = JSON.parse(JSON.stringify(record.body));
       recoverySource = record;
@@ -254,11 +259,6 @@
   let tokenExpired = $state(false);
   const githubMode = $derived(manifest.backend === "github");
   const demoMode = $derived(manifest.backend === "demo");
-  const mediaManifest = $derived(githubMode ? {
-    ...manifest,
-    pages: manifest.pages.filter(page => remoteSelectionReady(gitContext!, manifest, { kind: "page", slug: page.slug })),
-    menus: manifest.menus ? { ...manifest.menus, entries: manifest.menus.entries.filter(menu => remoteSelectionReady(gitContext!, manifest, { kind: "menu", slug: menu.slug })) } : undefined,
-  } : manifest);
   let sel = $state<Sel | null>(null);
   const previewTarget = $derived(sel?.kind === "page" ? sel : null);
   let draft = $state<Record<string, unknown>>({});
@@ -438,6 +438,9 @@
   let newEntry = $state<{ collection: string; post: CollectionPost } | null>(null);
   let newDocument = $state<{ type: string; id: string; slug: string } | null>(null);
   let docBase = $state<Record<string, unknown> | null>(null);
+  let removedSection = $state.raw<RemovedSection | null>(null);
+  let copiedSection = $state.raw<Record<string, unknown> | null>(null);
+  $effect(() => { if (githubMode && githubAccess?.status !== "ready") copiedSection = null; });
   let documentReload = $state(0);
   if (import.meta.hot) import.meta.hot.on("rigel:content-updated", () => { if (!githubMode && !demoMode) documentReload += 1; });
   if (import.meta.hot) import.meta.hot.on("rigel:collections-updated", resetLocalArticles);
@@ -632,6 +635,7 @@
         const selection = sel;
         const docSel = sel?.kind === "document" ? sel : null;
         const creatingDoc = docSel !== null && newDocument?.id === docSel.id;
+        const savedRemoval = removedSection;
         try {
           if ((selection?.kind === "post" || (docSel && !activeDocType?.shared)) && Object.hasOwn(values, "slug")) {
             values.slug = normalizeUrlSlug(values.slug, $t);
@@ -652,6 +656,7 @@
           if (!res.ok) throw new Error((await res.text()) || $t("shell.saveFailedStatus", { status: res.status }));
           }
           if (docSel) {
+            if (removedSection === savedRemoval) removedSection = null;
             const list = manifest.documents ?? (manifest.documents = []);
             const existing = list.find((entry) => entry.id === docSel.id);
             if (existing) existing.data = values;
@@ -950,6 +955,8 @@
   });
 
   let hashNavigation: ReturnType<typeof createHashNavigation> | null = null;
+  const motionRoute = $derived(ready && !articleLoading ? currentHash() : null);
+  const listMotionRoute = $derived(sel?.kind === "collection" && !coll?.posts.length ? null : motionRoute);
   function currentHash() {
     const selection = sel?.kind === "pages" ? { kind: "pages" as const, ...(pagesFilter !== null ? { category: pagesFilter } : {}) } : sel;
     const hash = selectionHash(selection, contentLocale === manifest.contentLocales?.defaultLocale ? undefined : contentLocale);
@@ -1084,6 +1091,7 @@
   }
 
   function openSelection(next: Sel | null) {
+    removedSection = null;
     flushRecovery(); releaseRecovery();
     recoveryOffer = null; recoveryId = null; recoverySource = null;
     const revision = ++articleRevision;
@@ -1243,9 +1251,23 @@
   }
 
   function updateDraft(next: Record<string, unknown>) {
+    if (removedSection && next.sections !== draft.sections) {
+      const before = sectionList(draft), after = sectionList(next);
+      if (after.length !== before.length || after.some((item, i) => item._key !== before[i]._key)) removedSection = null;
+    }
     draft = next;
     touch();
   }
+
+  setRevert(path => {
+    if (!dirty || !recoveryBase.values || articleLoading || saveState === "saving") return;
+    if (path === "$body" && sel?.kind === "post") {
+      if (JSON.stringify(bodyDraft) !== JSON.stringify(bodyBase)) return () => { bodyDraft = cloneJson(bodyBase); touch(); };
+      return;
+    }
+    const revert = fieldRevert(draft, recoveryBase.values, path);
+    if (revert) return () => { revert(); touch(); };
+  });
 
   function touch() {
     draftRevision += 1;
@@ -1566,7 +1588,7 @@
   </aside>
 
   <div class="content" bind:this={content} bind:clientWidth={contentWidth} class:resizing-preview={resizing} class:with-preview={manifest.preview && previewTarget !== null} class:visual={visualSelection} style={`--editor-split: ${previewSplit}fr; --preview-split: ${1 - previewSplit}fr`}>
-    <main id="rigel-editor-pane" class:wide={sel?.kind === "collection" || sel?.kind === "pages" || sel?.kind === "documents" || sel?.kind === "document" || sel?.kind === "post" || sel?.kind === "menus" || sel?.kind === "menu" || sel?.kind === "media"} class:visual-pane={visualSelection}>
+    <main id="rigel-editor-pane" {@attach pane => { if (motionRoute !== null) return revealPane(pane); }} class:wide={sel?.kind === "collection" || sel?.kind === "pages" || sel?.kind === "documents" || sel?.kind === "document" || sel?.kind === "post" || sel?.kind === "menus" || sel?.kind === "menu" || sel?.kind === "media"} class:visual-pane={visualSelection}>
       {#if githubMode && (tokenExpired || githubAccess?.status !== "ready" || connectionError)}
         <div class="github-session" role="status">
           <p>{connectionError || (tokenExpired ? $t("shell.sessionExpired") : $t("shell.repositoryAccessChanged"))}</p>
@@ -1639,13 +1661,15 @@
       {#if !ready}
         <p>{$t("shell.loading")}</p>
       {:else if articleLoading}
-        <p role="status">{$t("shell.loading")}</p>
-        <div class="connection-loader" role="progressbar" aria-label={$t("shell.loading")}></div>
+        <div class="entry-loading">
+          <p role="status">{$t("shell.loading")}</p>
+          <div class="connection-loader" role="progressbar" aria-label={$t("shell.loading")}></div>
+        </div>
       {:else if articleError}
         <p role="alert">{articleError}</p>
         <button onclick={() => openSelection(sel)}>{$t("shell.retryLoading")}</button>
       {:else if sel?.kind === "media"}
-        <ImagePicker inline manifest={mediaManifest} onusage={entry => selectSearch(entry.target, entry.locale)} />
+        <ImagePicker inline {manifest} onusage={entry => selectSearch(entry.target, entry.locale)} />
       {:else if sel?.kind === "pages" || sel?.kind === "documents" || sel?.kind === "menus" || (sel?.kind === "collection" && coll)}
 
         <div class="table-card">
@@ -1663,7 +1687,7 @@
                 {/each}
               </tr>
             </thead>
-            <tbody>
+            <tbody {@attach list => { if (listMotionRoute !== null) return revealRows(list); }}>
               {#each listRows as row (navigationKey(row.target))}
                 <tr onclick={() => select(row.target)}>
                   {#each columns as col (col.key)}
@@ -1705,11 +1729,14 @@
         {/snippet}
         {#if standaloneDocument}
           <div class="document-form">
-            <SchemaPanel metadata={entryMetadata} {schema} docType={activeDocType} values={draft} docId={sel.id} selected={null} creating={newDocument?.id === sel.id} pending={[]} documents={manifest.documents ?? []} focusToken={0} devMode={settings.devMode} onchange={updateDraft} onselect={() => {}} oneditdocument={(id) => { const doc = manifest.documents?.find(doc => doc.id === id); if (doc) select({ kind: "document", type: doc.type, id }); }} />
+            <SchemaPanel bind:removedSection metadata={entryMetadata} {schema} docType={activeDocType} values={draft} docId={sel.id} selected={null} creating={newDocument?.id === sel.id} pending={[]} documents={manifest.documents ?? []} focusToken={0} devMode={settings.devMode} onchange={updateDraft} onselect={() => {}} oneditdocument={(id) => { const doc = manifest.documents?.find(doc => doc.id === id); if (doc) select({ kind: "document", type: doc.type, id }); }} />
           </div>
         {:else}
         <VisualEditor
           metadata={entryMetadata}
+          bind:removedSection
+          bind:copiedSection
+          formats={manifest.preview?.formats}
           docId={sel.id}
           {schema}
           docType={activeDocType}
@@ -1736,7 +1763,7 @@
       {:else if sel?.kind === "menu" && menu && manifest.menus}
         <section class="menu-details">
           <label><span>{$t("shell.slug")}</span><input type="text" value={menu.slug} readonly /></label>
-          <label><span>{$t("shell.name")}</span><input type="text" value={String(draft.title ?? "")} oninput={(e) => { draft.title = e.currentTarget.value; touch(); }} /></label>
+          <div class="revertible"><label><span>{$t("shell.name")}</span><input type="text" value={String(draft.title ?? "")} oninput={(e) => { draft.title = e.currentTarget.value; touch(); }} /></label><RevertField path="title" label={$t("shell.name")} /></div>
         </section>
         <MenuEditor items={draft.items as MenuItem[]} maxDepth={manifest.menus.maxDepth} oninput={(items) => { draft.items = items; touch(); }} />
 
@@ -1748,15 +1775,18 @@
           <section>
             <h3>{group.label}</h3>
             {#each group.fields as field (field.key)}
-              <Field
-                {field}
-                devMode={settings.devMode}
-                value={(draft[group.id] as Record<string, unknown> | undefined)?.[field.key]}
-                oninput={(v) => {
-                  draft[group.id] = { ...((draft[group.id] as object) ?? {}), [field.key]: v };
-                  touch();
-                }}
-              />
+              <div class="revertible">
+                <Field
+                  {field}
+                  devMode={settings.devMode}
+                  value={(draft[group.id] as Record<string, unknown> | undefined)?.[field.key]}
+                  oninput={(v) => {
+                    draft[group.id] = { ...((draft[group.id] as object) ?? {}), [field.key]: v };
+                    touch();
+                  }}
+                />
+                <RevertField path={`${group.id}.${field.key}`} label={field.label} />
+              </div>
             {/each}
           </section>
         {/each}
@@ -1776,6 +1806,7 @@
         {#key `${coll.name}/${post.slug}`}
           <VisualEditor
             docId={`${coll.name}:${post.slug}`}
+            formats={manifest.preview?.formats}
             values={draft}
             previewValues={collectionPreviewValues(coll.fields, draft, manifest.documents ?? [], $t)}
             body={bodyDraft}

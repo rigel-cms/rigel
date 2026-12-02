@@ -21,6 +21,7 @@ export default defineConfig({
       publishBranch: "main",
       repoRoot: "",
       authOrigin: "https://auth.rigelcms.dev",
+      apiOrigin: "https://api.github.com",
       appSlug: "rigel-cms",
     }),
   ],
@@ -37,8 +38,19 @@ Replace `example-org/website` with the repository containing your site's content
 | `repoRoot` | Astro project folder relative to the repository root. Use `""` for a root-level project or, for example, `"sites/website"` for a subfolder. Content folders remain relative to the Astro project. |
 | `authOrigin` | Authentication gateway origin. The default uses the public Rigel gateway. Custom values must be HTTPS origins without paths, credentials, queries or fragments; HTTP is allowed on loopback. |
 | `appSlug` | GitHub App slug, default `rigel-cms`. Override it together with the gateway only when using your own compatible authenticator. |
+| `apiOrigin` | GitHub API origin, default `https://api.github.com`. Override it only with your own compatible API gateway; the editor sends its access token there. Custom values follow the same origin rules as `authOrigin`. |
 
 The default connection uses the [public Rigel CMS GitHub App](https://github.com/apps/rigel-cms). Site developers and editors do not need to deploy a gateway or create an App. The gateway handles the OAuth exchange; the editor uses the resulting GitHub App user token to call GitHub. App secrets belong on the authenticator, never in site configuration.
+
+### Use a compatible API gateway
+
+`apiOrigin` lets a site route the editor's GitHub API traffic through a gateway you operate, for example one that signs editors in with its own accounts and uses a GitHub App installation token on the server. The editor calls these endpoints on that origin with `Authorization: Bearer <token>`:
+
+- `GET /user`, `GET /user/installations` and `GET /user/installations/{id}/repositories` for the connection check
+- `/repos/{owner}/{repo}/...` REST endpoints for reading, saving, media, history and publishing
+- `POST /graphql` for batched text reads
+
+Responses must keep GitHub's shapes and status codes, and the gateway must allow CORS from the editor origin. Tokens returned by the authenticator must still match the GitHub App user-token format the editor validates. The gateway receives every editor token and request, so treat it with the same trust as `authOrigin`, and restrict each session to the repository it serves.
 
 ## Content history
 

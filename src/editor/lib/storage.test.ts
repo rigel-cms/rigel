@@ -166,6 +166,14 @@ test.each(["authOrigin", "repo", "branch", "appSlug"] as const)("session cannot 
   expect(entries.has("rigelcms.session")).toBe(false);
 });
 
+test("a custom API origin scopes the session while the default keeps existing sessions", () => {
+  writeSession(config, { accessToken: "ghu_fixture", expiresAt: Date.now() + 3600000 });
+  expect(readSession({ ...config, apiOrigin: "https://api.github.com" })).not.toBeNull();
+  writeSession({ ...config, apiOrigin: "https://gateway.example" }, { accessToken: "ghu_fixture", expiresAt: Date.now() + 3600000 });
+  expect(readSession({ ...config, apiOrigin: "https://other.example" })).toBeNull();
+  expect(entries.has("rigelcms.session")).toBe(false);
+});
+
 test("session restore never falls back to an obsolete storage key after signout", () => {
   writeSession(config, { accessToken: "ghu_fixture", expiresAt: Date.now() + 3600000 });
   entries.set("rigel.session", entries.get("rigelcms.session")!);

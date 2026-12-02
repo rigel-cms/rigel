@@ -18,9 +18,10 @@ import { documentIndex, isPlainObject, validateDocument, validateDocumentId, val
 import { applyValues, readValues } from "../../routes/serialize";
 import { assertUniqueUrlSlugs, normalizeUrlSlug, validateDocumentSlugs } from "../../slugs";
 import { readGitHubTextBatch } from "./github-text-batch";
+import { GITHUB_API_ORIGIN } from "./github-auth";
 import { cacheFile, cachedFile, fileCacheScope, fileCacheChanged, fileCacheRevision, fileBlobSha, binaryBlobSha, cachedThumbnail, cacheThumbnail, clearMediaFileCache, onFileCacheClear } from "./file-cache";
 
-export interface GitContext { token: string; repo: string; branch: string; cacheAccount?: string; assertActive?: () => void; mediaSession?: object }
+export interface GitContext { token: string; repo: string; branch: string; apiOrigin?: string; cacheAccount?: string; assertActive?: () => void; mediaSession?: object }
 
 type FileSnapshot = { sha: string; text: string; mode: string };
 type MediaChange = { path: string; text: string | null; sha?: string; mode?: string };
@@ -74,7 +75,7 @@ async function gh(ctx: GitContext, path: string, init: RequestInit = {}): Promis
   ctx.assertActive?.();
   let response: Response;
   try {
-    response = await fetch(`https://api.github.com/repos/${ctx.repo}${path}`, {
+    response = await fetch(`${ctx.apiOrigin ?? GITHUB_API_ORIGIN}/repos/${ctx.repo}${path}`, {
       ...init, headers: {Authorization: `Bearer ${ctx.token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version":"2022-11-28", "Content-Type":"application/json"}, redirect:"error", cache:"no-store", credentials:"omit", signal:AbortSignal.timeout(15000),
     });
   } catch { throw new Error(translate("connection.requestFailed")); }

@@ -301,8 +301,8 @@
     };
   }
 
-  function sessionContext(token: string, repo: string, branch: string): GitContext {
-    const context: GitContext = { token, repo, branch, assertActive: () => {
+  function sessionContext(token: string, repo: string, branch: string, apiOrigin?: string): GitContext {
+    const context: GitContext = { token, repo, branch, apiOrigin, assertActive: () => {
       if (gitContext !== context || githubAccess?.status !== "ready" || Date.now() >= sessionExpiresAt - 30_000) throw new Error($t("shell.sessionExpiredRetry"));
     } };
     return context;
@@ -462,7 +462,7 @@
       if (data.backend === "github" && data.github) {
         const session = readSession(data.github);
         if (session) {
-          gitContext = sessionContext(session.accessToken, data.github.repo, data.github.branch);
+          gitContext = sessionContext(session.accessToken, data.github.repo, data.github.branch, data.github.apiOrigin);
           sessionExpiresAt = session.expiresAt;
           await recheckGitHub();
         }
@@ -492,7 +492,7 @@
         throw new Error($t("shell.sessionExpiredCheckAccess"));
       }
       githubAccess = null;
-      const access = await checkGitHubAccess(context.token, config.repo, config.appSlug);
+      const access = await checkGitHubAccess(context.token, config.repo, config.appSlug, config.apiOrigin);
       if (gitContext !== context) return;
       if (recoveryScopeKey && recoveryScope(manifest, access.user.login.toLowerCase()) !== recoveryScopeKey) forgetRecovery();
       githubAccess = access;
@@ -556,7 +556,7 @@
       resetMediaPreviews();
       resetRemoteCollectionCache(manifest);
       const previousAccount = gitContext?.cacheAccount;
-      gitContext = sessionContext(session.accessToken, manifest.github.repo, manifest.github.branch);
+      gitContext = sessionContext(session.accessToken, manifest.github.repo, manifest.github.branch, manifest.github.apiOrigin);
       gitContext.cacheAccount = previousAccount;
       githubAccess = null;
       sessionExpiresAt = session.expiresAt;

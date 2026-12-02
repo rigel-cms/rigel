@@ -1,10 +1,13 @@
 import { clearFileCache } from "./file-cache";
+import { GITHUB_API_ORIGIN } from "./github-auth";
 
-type SessionConfig = { authOrigin: string; repo: string; branch: string; appSlug: string };
+type SessionConfig = { authOrigin: string; repo: string; branch: string; appSlug: string; apiOrigin?: string };
 type Session = { accessToken: string; expiresAt: number };
 
 function sessionScope(config: SessionConfig) {
-  return JSON.stringify([config.authOrigin, config.repo, config.branch, config.appSlug]);
+  // A custom API origin is part of the scope; the default keeps the existing scope so saved sessions survive upgrades.
+  const api = config.apiOrigin && config.apiOrigin !== GITHUB_API_ORIGIN ? [config.apiOrigin] : [];
+  return JSON.stringify([config.authOrigin, config.repo, config.branch, config.appSlug, ...api]);
 }
 
 export function clearSession() {

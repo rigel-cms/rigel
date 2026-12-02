@@ -103,15 +103,23 @@ test("github backend defaults branch to drafts", () => {
 });
 
 test("github defaults are public, safe and use a separate workspace branch", () => {
-  expect(parseConfig({ backend: "github", repo: "a/b" })).toMatchObject({ authOrigin: "https://auth.rigelcms.dev", appSlug: "rigel-cms", repoRoot: "", publishBranch: "main", branch: "drafts" });
+  expect(parseConfig({ backend: "github", repo: "a/b" })).toMatchObject({ authOrigin: "https://auth.rigelcms.dev", apiOrigin: "https://api.github.com", appSlug: "rigel-cms", repoRoot: "", publishBranch: "main", branch: "drafts" });
   for (const options of [
     { repo: "a/b/c" }, { repo: "https://github.com/a/b" }, { repo: "a/.." },
     { repoRoot: "../site" }, { repoRoot: "/site" }, { repoRoot: "site\\content" },
     { copyDir: "/private/content" }, { collections: [{ name: "blog", folder: "../blog", fields: [] }] },
     { authOrigin: "https://auth.example/path" }, { authOrigin: "http://auth.example" }, { authOrigin: "https://user@auth.example" },
+    { apiOrigin: "https://gateway.example/api" }, { apiOrigin: "http://gateway.example" }, { apiOrigin: "https://user@gateway.example" }, { apiOrigin: "https://gateway.example/?q" },
     { appSlug: "../bad" }, { branch: "main" }, { branch: "" }, { publishBranch: "bad..branch" },
   ]) expect(() => parseConfig({ backend: "github", repo: "a/b", ...options })).toThrow();
   expect(parseConfig({ backend: "github", repo: "a/b", repoRoot: "sites/web", authOrigin: "http://localhost:8787" }).repoRoot).toBe("sites/web");
+});
+
+test("a custom GitHub API origin is normalized and only accepted as HTTPS or loopback HTTP", () => {
+  expect(parseConfig({ backend: "github", repo: "a/b", apiOrigin: "https://Gateway.Example/" }).apiOrigin).toBe("https://gateway.example");
+  expect(parseConfig({ backend: "github", repo: "a/b", apiOrigin: "http://localhost:8789" }).apiOrigin).toBe("http://localhost:8789");
+  expect(() => parseConfig({ backend: "github", repo: "a/b", apiOrigin: "ftp://gateway.example" })).toThrow("apiOrigin");
+  expect(parseConfig({ backend: "local" }).apiOrigin).toBeUndefined();
 });
 
 test("explicit branch wins over the drafts default", () => {

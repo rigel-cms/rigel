@@ -96,3 +96,12 @@ test("real backend batches only the requested group's uncached files, REST-falls
   await indexRemoteDocuments(ctx, m, ["pages"]);
   expect(queries).toHaveLength(count); expect(rest).toHaveLength(1);
 });
+
+test("GraphQL batches use the configured API origin", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    expect(url).toBe("https://gateway.example/graphql");
+    return Response.json({ data: { repository: { b0: { oid: requests[0].sha, text: texts[0], isTruncated: false } } } });
+  }));
+  expect(await readGitHubTextBatch({ ...ctx, apiOrigin: "https://gateway.example" }, [requests[0]])).toEqual(new Map([[requests[0].sha, texts[0]]]));
+  expect(fetch).toHaveBeenCalledTimes(1);
+});

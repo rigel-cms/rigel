@@ -797,6 +797,16 @@ test("history rejects expired contexts, failed permissions, missing files and co
 
 const ctx = { token: "secret-token", repo: "owner/site", branch: "drafts" };
 
+test("REST and GraphQL requests use the configured API origin", async () => {
+  server();
+  const origins = new Set<string>(), inner = fetch;
+  vi.stubGlobal("fetch", (input: string, init?: RequestInit) => { origins.add(new URL(input).origin); return inner(input, init); });
+  const custom = { ...ctx, apiOrigin: "https://gateway.example" };
+  const m = await loadEditingFixture(custom, blueprint());
+  await saveRemoteSelection(custom, m, { kind: "post", collection: "blog", slug: "hello" }, { title: "Through the gateway" }, emptyBody(), false);
+  expect([...origins]).toEqual(["https://gateway.example"]);
+});
+
 test("GitHub saves apply registered validation before requests and preserve unknown blocks", async () => {
   const s = server(), m = await loadEditingFixture(ctx, blueprint());
   const body = { root: { ...emptyBody().root, children: [{ type: "extension", version: 1, name: "note", data: { text: "Safe" } }, { type: "extension", version: 1, name: "uninstalled", data: { unknown: true } }] } };

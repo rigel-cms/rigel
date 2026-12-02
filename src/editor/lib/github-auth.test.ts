@@ -80,12 +80,12 @@ const user = { login: "editor", avatar_url: "https://avatars.githubusercontent.c
 const installation = { id: 42, app_slug: "rigel-cms", account: { login: "owner" }, html_url: "https://github.com/organizations/owner/settings/installations/42", permissions: { contents: "write" }, suspended_at: null };
 const repository = { id: 7, full_name: "owner/site", default_branch: "main", permissions: { push: true } };
 
-function github(responses: Record<string, unknown>) {
+function github(responses: Record<string, unknown>, origin = "https://api.github.com") {
   const fetcher = vi.fn(async (input: string, init: RequestInit) => {
     expect(init.method).toBe("GET");
     expect(init.headers).toMatchObject({ Authorization: "Bearer ghu_test" });
     const url = new URL(input);
-    expect(url.origin).toBe("https://api.github.com");
+    expect(url.origin).toBe(origin);
     const data = responses[url.pathname + url.search] ?? responses[url.pathname];
     if (data === undefined) throw new Error("Unexpected request");
     return new Response(JSON.stringify(data));
@@ -199,4 +199,14 @@ test("installation bot tokens are rejected by login and verification", async () 
   vi.stubGlobal("fetch", fetcher);
   await expect(checkGitHubAccess("ghs_installation", "owner/site", "rigel-cms")).rejects.toThrow(/session/);
   expect(fetcher).not.toHaveBeenCalled();
+});
+
+test("access checks use a configured API origin for every request", async () => {
+  const fetcher = github({
+    "/user": user,
+    "/user/installations": { installations: [installation] },
+    "/user/installations/42/repositories": { repositories: [repository] },
+  }, "https://gateway.example");
+  await expect(checkGitHubAccess("ghu_test", "owner/site", "rigel-cms", "https://gateway.example")).resolves.toMatchObject({ status: "ready", repository });
+  expect(fetcher).toHaveBeenCalledTimes(3);
 });

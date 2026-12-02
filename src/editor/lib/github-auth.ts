@@ -1,4 +1,7 @@
 import { translate } from "../i18n";
+
+/** GitHub REST and GraphQL API origin used unless the site configures `apiOrigin`. */
+export const GITHUB_API_ORIGIN = "https://api.github.com";
 export interface GitHubAccess {
   user: { login: string; name?: string; avatar_url: string; html_url: string };
   status: "ready" | "installation-required" | "read-only";
@@ -52,13 +55,13 @@ export function startGitHubLogin(authOrigin: string): Promise<{ accessToken: str
   });
 }
 
-export async function checkGitHubAccess(token: string, repo: string, appSlug: string): Promise<GitHubAccess> {
+export async function checkGitHubAccess(token: string, repo: string, appSlug: string, apiOrigin = GITHUB_API_ORIGIN): Promise<GitHubAccess> {
   if (typeof token !== "string" || !/^ghu_[a-zA-Z0-9_]{1,4092}$/.test(token)) throw new Error(translate("connection.invalidSession"));
   if (typeof repo !== "string" || !/^[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\/[a-zA-Z0-9_.-]+$/.test(repo) || [".", ".."].includes(repo.split("/")[1]) || typeof appSlug !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(appSlug)) throw new Error(translate("connection.invalidConfiguration"));
   const get = async (endpoint: string) => {
     let response: Response;
     try {
-      response = await fetch("https://api.github.com" + endpoint, {
+      response = await fetch(apiOrigin + endpoint, {
         method: "GET", redirect: "error", credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(15000),
         headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
       });

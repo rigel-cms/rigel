@@ -48,6 +48,7 @@ export interface RigelConfig {
   publishBranch?: string;
   repoRoot?: string;
   authOrigin?: string;
+  apiOrigin?: string;
   appSlug?: string;
   users?: string[];
 }
@@ -120,17 +121,22 @@ export function parseConfig(options: Partial<RigelConfig> = {}): RigelConfig {
     cfg.publishBranch ??= "main";
     cfg.repoRoot ??= "";
     cfg.authOrigin ??= "https://auth.rigelcms.dev";
+    cfg.apiOrigin ??= "https://api.github.com";
     cfg.appSlug ??= "rigel-cms";
     const safePath = (value: unknown): value is string => typeof value === "string" && value.split("/").every(part => /^[a-zA-Z0-9_-][a-zA-Z0-9_. -]*$/.test(part));
     for (const folder of [cfg.copyDir, ...(cfg.repoRoot === "" ? [] : [cfg.repoRoot]), ...(cfg.collections ?? []).map(c => c.folder), ...(cfg.schema?.documents ?? []).map(d => d.folder)]) if (!safePath(folder)) throw new Error("rigel: github content paths must be safe relative folders");
     for (const branch of [cfg.branch, cfg.publishBranch]) if (typeof branch !== "string" || !branch || /[\s~^:?*\[\\\x00-\x1f\x7f]/.test(branch) || branch.includes("..") || branch.includes("@{") || branch.split("/").some(part => !part || part.startsWith(".") || part.endsWith(".") || part.endsWith(".lock")) || branch === "@" || branch.startsWith("-")) throw new Error("rigel: invalid github branch");
     if (cfg.branch === cfg.publishBranch) throw new Error("rigel: drafts branch must differ from publishBranch");
     if (typeof cfg.appSlug !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(cfg.appSlug)) throw new Error("rigel: invalid github appSlug");
-    try {
-      const url = new URL(cfg.authOrigin);
-      if (url.username || url.password || url.search || url.hash || url.pathname !== "/" || (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))) throw new Error();
-      cfg.authOrigin = url.origin;
-    } catch { throw new Error("rigel: authOrigin must be an HTTPS origin (HTTP is allowed on loopback)"); }
+    const origin = (value: string, key: "authOrigin" | "apiOrigin") => {
+      try {
+        const url = new URL(value);
+        if (url.username || url.password || url.search || url.hash || url.pathname !== "/" || (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))) throw new Error();
+        return url.origin;
+      } catch { throw new Error(`rigel: ${key} must be an HTTPS origin (HTTP is allowed on loopback)`); }
+    };
+    cfg.authOrigin = origin(cfg.authOrigin, "authOrigin");
+    cfg.apiOrigin = origin(cfg.apiOrigin, "apiOrigin");
   }
   if (cfg.menus !== undefined) {
     const menus = cfg.menus;

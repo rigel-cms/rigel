@@ -1,6 +1,7 @@
 import { translate } from "../i18n";
 import { fileBlobSha } from "./file-cache";
 import type { GitContext } from "./github-backend";
+import { GITHUB_API_ORIGIN } from "./github-auth";
 
 class TextRequestError extends Error {
   constructor(message: string, public status: number) { super(message); }
@@ -15,7 +16,7 @@ export async function readGitHubTextBatch(ctx: GitContext, blobs: TextBlobReques
   ctx.assertActive?.();
   let response: Response;
   try {
-    response = await fetch("https://api.github.com/graphql", { method: "POST", headers: { Authorization: `Bearer ${ctx.token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json", "X-GitHub-Api-Version": "2022-11-28" }, body: JSON.stringify({ query, variables: { owner, name } }), redirect: "error", cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(15000) });
+    response = await fetch(`${ctx.apiOrigin ?? GITHUB_API_ORIGIN}/graphql`, { method: "POST", headers: { Authorization: `Bearer ${ctx.token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json", "X-GitHub-Api-Version": "2022-11-28" }, body: JSON.stringify({ query, variables: { owner, name } }), redirect: "error", cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(15000) });
   } catch { throw new Error(translate("connection.requestFailed")); }
   ctx.assertActive?.();
   const limited = response.status === 429 || response.headers.get("x-ratelimit-remaining") === "0" || response.headers.has("retry-after");

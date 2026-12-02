@@ -19,7 +19,7 @@ export function rigelManifestPlugin(cfg: RigelConfig, publicDir?: URL, root?: UR
   const collections = cfg.collections ?? [];
   const documentTypes = cfg.schema?.documents ?? [];
   const github: GitHubBackendConfig | undefined = cfg.backend === "github" ? {
-    repo: cfg.repo!, branch: cfg.branch!, publishBranch: cfg.publishBranch!, repoRoot: cfg.repoRoot!, authOrigin: cfg.authOrigin!, appSlug: cfg.appSlug!, copyDir: cfg.copyDir,
+    repo: cfg.repo!, branch: cfg.branch!, publishBranch: cfg.publishBranch!, repoRoot: cfg.repoRoot!, authOrigin: cfg.authOrigin!, apiOrigin: cfg.apiOrigin!, appSlug: cfg.appSlug!, copyDir: cfg.copyDir,
     collections: collections.map(({ name, folder }) => ({ name, folder })),
     jsonOutput: cfg.jsonOutput,
     publicDir: publicDir && root ? path.relative(fileURLToPath(root), fileURLToPath(publicDir)).split(path.sep).join("/") : "public",

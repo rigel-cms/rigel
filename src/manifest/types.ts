@@ -29,6 +29,7 @@ export interface GitHubBackendConfig {
   publishBranch: string;
   repoRoot: string;
   authOrigin: string;
+  apiOrigin?: string;
   appSlug: string;
   copyDir: string;
   publicDir?: string;
